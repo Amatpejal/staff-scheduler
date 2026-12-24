@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ShiftFair: Fair Staff Rotation</title>
+<!--
+  ShiftFair
+  Scheduler (you):  https://YOURNAME.github.io/REPO/
+  Staff (view only): https://YOURNAME.github.io/REPO/?view
+
+  SETUP
+  1. console.firebase.google.com: create a project, add a Web app,
+     and paste its config into FIREBASE_CONFIG (search for it below).
+  2. Authentication: enable Email/Password, add ONE user (you),
+     then Settings > User actions: turn off sign-up.
+  3. Firestore Database: create it, then set these Rules with your UID
+     (ShiftFair shows it when you sign in):
+
+     rules_version = '2';
+     service cloud.firestore {
+       match /databases/{database}/documents {
+         match /shiftfair/view {
+           allow get: if true;   // anyone with the link can READ
+           allow write: if request.auth != null && request.auth.uid == 'YOUR_UID';
+         }
+       }
+     }
+
+  4. Upload this file to GitHub as index.html and turn on Pages.
+  Never use "allow write: if true". The web config is not a secret.
+-->
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  .hidden{display:none!important}
+  .overflow-x-auto{overflow-x:auto}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  input,select,textarea{border:1px solid #cbd5e1;border-radius:.5rem;padding:.4rem .5rem;background:#fff;max-width:100%;font-size:16px}
+  .btn{border:1px solid #cbd5e1;border-radius:.5rem;padding:.45rem .8rem;background:#fff;font-size:.875rem;font-weight:500;cursor:pointer}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-p{background:#0f766e;border-color:#0f766e;color:#fff}
+  .btn-d{color:#b91c1c;border-color:#fecaca}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:.75rem;padding:1rem}
+  .badge{display:inline-block;border-radius:999px;padding:.1rem .55rem;font-size:.75rem;font-weight:600}
+  table{width:100%;border-collapse:collapse;font-size:.875rem}
+  th,td{padding:.4rem .5rem;border-bottom:1px solid #e2e8f0;text-align:left;white-space:nowrap}
+  .weekbar{display:flex;align-items:center;justify-content:space-between;text-align:center;gap:.5rem}
+  .cal{display:grid;gap:4px;align-items:start}
+  .day{background:#fff;border:1px solid #e2e8f0;border-radius:.5rem;padding:3px;min-width:0}
+  .day.today{border:2px solid #0f766e}
+  .head{text-align:center;font-size:.8rem;margin-bottom:4px}.head span{display:block;color:#64748b;font-size:.7rem}
+  .chip{background:#f1f5f9;border-radius:.35rem;padding:5px 2px;margin-top:4px;text-align:center;font-size:.75rem;line-height:1.2;overflow-wrap:anywhere}
+  .chip small{display:block;color:#64748b}
+  .chip.other{opacity:.45}
+  .chip.me{background:#0f766e;color:#fff;font-weight:700}.chip.me small{color:#ccfbf1}
+  .chip.open{background:#fee2e2;color:#991b1b;opacity:1}
+  .cell.sel{outline:3px solid #0f766e}
+  .cell.empty{background:#fef2f2;border-color:#fca5a5}
+</style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+<header class="bg-teal-700 text-white">
+  <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+    <div><h1 class="text-xl font-bold">ShiftFair</h1><p class="text-xs opacity-80" id="syncStatus">Saved on this device</p></div>
+    <button class="btn text-slate-800 hidden" data-act="online" id="onlineBtn">☁ Online</button>
+  </div>
+  <nav class="max-w-6xl mx-auto px-4 flex gap-1" id="tabs"></nav>
+</header>
+<main class="max-w-6xl mx-auto p-4 space-y-4" id="main"></main>
+
+<div id="modal" class="hidden fixed inset-0 z-40 bg-black/50 p-3 overflow-auto" style="position:fixed;inset:0;background:rgba(0,0,0,.5);overflow:auto">
+  <div class="card max-w-2xl mx-auto my-6 space-y-3" id="modalBody" role="dialog" aria-modal="true"></div>
+</div>
+<div id="toast" class="hidden fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-md rounded-lg bg-slate-900 text-white text-sm px-4 py-3 text-center" style="position:fixed"></div>
+
+<script>
+'use strict';
+/* =============== 1. Utilities and ISO week dates =============== */
+const $ = s => document.querySelector(s);
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const r1 = n => Math.round(n * 10) / 10;
+const num = (v, d = 0) => { const n = parseFloat(v); return Number.isFinite(n) && n >= 0 ? n : d; };
+const DAY = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const DAY_MS = 864e5;
+
+function isoWeekOf(date) {                        // local calendar date -> "YYYY-Www"
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const y = d.getUTCFullYear();
+  const w = Math.ceil(((d - Date.UTC(y, 0, 1)) / DAY_MS + 1) / 7);
+  return `${y}-W${String(w).padStart(2, '0')}`;
+}
+function mondayOf(key) {
+  const [y, w] = key.split('-W').map(Number);
+  const jan4 = new Date(Date.UTC(y, 0, 4));
+  return new Date(jan4.getTime() + ((w - 1) * 7 - ((jan4.getUTCDay() || 7) - 1)) * DAY_MS);
+}
+function shiftWeek(key, n) {
+  const d = new Date(mondayOf(key).getTime() + n * 7 * DAY_MS);
+  return isoWeekOf(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+const yearOf = key => +key.slice(0, 4);
+const fmtDate = (key, day) => new Date(mondayOf(key).getTime() + (day - 1) * DAY_MS)
+  .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/* =============== 2. State and persistence =============== */
+const STORE = 'shiftfair.v1';
+const defaultConfig = () => ({ days: [1,2,3,4,5], slots: 5, hours: 8, slotHours: [], target: 2, cooldown: 1, rotation: 'soft' });
+const emptyState = () => ({ config: defaultConfig(), staff: [], weeks: {} });
+
+function newStaff(name, shifts = 0, hours = 0, year = yearOf(isoWeekOf(new Date())), demo = false) {
+  return { id: uid(), name, active: true, demo, base: { [year]: { shifts, hours } }, log: [] };
+}
+function seedState() {
+  const s = emptyState(), now = isoWeekOf(new Date()), y = yearOf(now);
+  for (let i = 1; i <= 14; i++) {
+    const shifts = 96 + (i * 5) % 9;
+    s.staff.push(newStaff('Staff ' + String(i).padStart(2, '0'), shifts, shifts * 8, y, true));
+  }
+  return s;
+}
+function validState(s) {
+  return s && Array.isArray(s.staff) && s.weeks && typeof s.weeks === 'object' && s.config &&
+    s.staff.every(p => p && typeof p.id === 'string' && /^[\w-]+$/.test(p.id) && typeof p.name === 'string' && p.base) &&
+    Object.entries(s.weeks).every(([k, w]) => /^\d{4}-W\d{2}$/.test(k) && w && Array.isArray(w.days) && Array.isArray(w.cells));
+}
+function load() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(STORE);
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (validState(s)) { s.config = { ...defaultConfig(), ...s.config }; return s; }
+      throw new Error('invalid');
+    }
+  } catch (e) {
+    if (raw) try { localStorage.setItem(STORE + '.corrupt', raw); } catch (_) {}
+  }
+  return seedState();
+}
+let state = load();
+const ui = { tab: 'board', week: isoWeekOf(new Date()), metric: 'hours', swap: null };
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify(state)); }
+  catch (e) { toast('Could not save on this device. Export a JSON backup.'); }
+  queuePublish();
+}
+function commit() { save(); render(); }
+
+/* =============== 3. Fairness ledger =============== */
+const person = id => state.staff.find(p => p.id === id);
+const activeStaff = () => state.staff.filter(p => p.active);
+const cellsOf = w => w ? w.cells.flat() : [];
+
+/* Totals from finalized weeks only, for one ISO year. */
+function recorded(year, skipWeek) {
+  const t = {};
+  for (const [k, w] of Object.entries(state.weeks)) {
+    if (!w.finalized || yearOf(k) !== year || k === skipWeek) continue;
+    for (const c of cellsOf(w)) if (c.sid) {
+      t[c.sid] = t[c.sid] || { shifts: 0, hours: 0 };
+      t[c.sid].shifts++; t[c.sid].hours += c.hours;
+    }
+  }
+  return t;
+}
+/* YTD = starting/adjusted balance + finalized weeks. */
+function ytd(year, skipWeek) {
+  const rec = recorded(year, skipWeek), out = {};
+  for (const p of state.staff) {
+    const b = p.base[year] || { shifts: 0, hours: 0 }, r = rec[p.id] || { shifts: 0, hours: 0 };
+    out[p.id] = { shifts: b.shifts + r.shifts, hours: b.hours + r.hours };
+  }
+  return out;
+}
+/* Set someone's YTD TOTAL; the balance absorbs the difference so nothing is double counted. */
+function setTotal(p, year, shifts, hours, note) {
+  const r = recorded(year)[p.id] || { shifts: 0, hours: 0 };
+  p.base[year] = { shifts: shifts - r.shifts, hours: hours - r.hours };
+  p.log.push({ at: new Date().toISOString(), note: `${year} YTD set to ${shifts} shifts / ${hours} h. ${note}` });
+}
+function teamAverage(year) {
+  const t = ytd(year), a = activeStaff();
+  if (!a.length) return { shifts: 0, hours: 0 };
+  return { shifts: a.reduce((n, p) => n + t[p.id].shifts, 0) / a.length,
+           hours: a.reduce((n, p) => n + t[p.id].hours, 0) / a.length };
+}
+const variance = (v, avg) => avg ? (v - avg) / avg * 100 : 0;
+function weeksSince(id, from) {
+  const k = Object.keys(state.weeks).filter(k => k <= from && state.weeks[k].finalized &&
+    cellsOf(state.weeks[k]).some(c => c.sid === id)).sort().pop();
+  return k ? Math.round((mondayOf(from) - mondayOf(k)) / (7 * DAY_MS)) : null;
+}
+const workedIn = key => new Set(cellsOf(state.weeks[key]).map(c => c.sid).filter(Boolean));
+
+/* =============== 4. Scheduler =============== */
+const slotHours = i => state.config.slotHours[i] ?? state.config.hours;
+
+/* Build an empty grid from current settings, keeping pinned and hand-edited hours. */
+function buildGrid(old) {
+  const c = state.config, days = [...c.days].sort();
+  return { days, finalized: false, audit: old ? old.audit : [],
+    cells: days.map(d => Array.from({ length: c.slots }, (_, s) => {
+      const prev = old && old.cells[old.days.indexOf(d)]?.[s];
+      const cell = { sid: null, pinned: false, custom: !!prev?.custom, hours: prev?.custom ? prev.hours : slotHours(s) };
+      if (prev?.pinned && person(prev.sid)?.active) { cell.sid = prev.sid; cell.pinned = true; }
+      return cell;
+    })) };
+}
+
+/* Two stages: (1) decide HOW MANY shifts each person gets, (2) place them on days.
+   Priority score (lower goes first) = average of YTD hours and YTD shifts in hours,
+   plus this week's load, plus a penalty for having worked last week. */
+function generate(key) {
+  const old = state.weeks[key];
+  if (old?.finalized) return false;
+  const c = state.config, week = buildGrid(old), totals = ytd(yearOf(key), key);
+  const last = workedIn(shiftWeek(key, -1)), staff = activeStaff(), nDays = week.days.length;
+  const H = c.hours || 8;
+  const load = {}, quota = {}, onDay = week.cells.map(day => new Set(day.map(x => x.sid).filter(Boolean)));
+  for (const p of staff) {
+    const t = totals[p.id];
+    load[p.id] = (t.hours + t.shifts * H) / 2; quota[p.id] = 0;
+  }
+  const count = {}, pinnedCount = {};
+  for (const x of week.cells.flat()) if (x.sid) {
+    load[x.sid] += (x.hours + H) / 2; count[x.sid] = (count[x.sid] || 0) + 1; pinnedCount[x.sid] = count[x.sid];
+  }
+  const open = week.cells.flat().filter(x => !x.sid);
+  const avgH = open.length ? open.reduce((n, x) => n + x.hours, 0) / open.length : H;
+  const score = id => load[id] + (last.has(id) ? c.cooldown * H : 0);
+  const freeDays = id => onDay.filter(s => !s.has(id)).length;
+
+  // Stage 1: quotas
+  for (let i = 0; i < open.length; i++) {
+    const canTake = staff.filter(p => quota[p.id] < freeDays(p.id));
+    if (!canTake.length) break;
+    const tier = p => {
+      const under = (count[p.id] || 0) < Math.min(c.target, nDays);
+      const rested = !last.has(p.id);
+      if (c.rotation === 'hard') return under ? (rested ? 0 : 1) : (rested ? 2 : 3);
+      return under ? 0 : 1;
+    };
+    canTake.sort((a, b) => tier(a) - tier(b) ||
+      (tier(a) && c.rotation === 'soft' ? (count[a.id] || 0) - (count[b.id] || 0) : 0) ||
+      score(a.id) - score(b.id) || a.name.localeCompare(b.name));
+    const id = canTake[0].id;
+    quota[id]++; count[id] = (count[id] || 0) + 1; load[id] += (avgH + H) / 2;
+  }
+  // Stage 2: placement (most remaining quota first, so nobody gets stranded)
+  const placed = {};
+  for (const p of staff) placed[p.id] = load[p.id] - quota[p.id] * (avgH + H) / 2;
+  week.days.forEach((_, d) => {
+    const todo = week.cells[d].filter(x => !x.sid);
+    const pool = staff.filter(p => !onDay[d].has(p.id))
+      .sort((a, b) => quota[b.id] - quota[a.id] || (placed[a.id] + (last.has(a.id) ? c.cooldown * H : 0)) -
+        (placed[b.id] + (last.has(b.id) ? c.cooldown * H : 0)) || a.name.localeCompare(b.name));
+    const chosen = pool.slice(0, todo.length).sort((a, b) => placed[a.id] - placed[b.id]);
+    todo.sort((a, b) => b.hours - a.hours);          // longest slot to the lightest load
+    chosen.forEach((p, i) => {
+      todo[i].sid = p.id; onDay[d].add(p.id); quota[p.id]--; placed[p.id] += (todo[i].hours + H) / 2;
+    });
+  });
+  state.weeks[key] = week;
+  return true;
+}
+
+/* Every rule that cannot be met is reported here. */
+function warnings(key) {
+  const c = state.config, w = state.weeks[key], out = [], n = activeStaff().length;
+  const days = w ? w.days.length : c.days.length, perDay = w ? (w.cells[0]?.length || 0) : c.slots;
+  const slots = days * perDay, capacity = n * Math.min(c.target, days);
+  const add = (level, text) => out.push({ level, text });
+  if (n < perDay) add('red', `Understaffed: ${perDay} slots a day but only ${n} active staff. No one can be booked twice in a day.`);
+  if (slots > capacity) add('amber', `Target cannot hold: ${slots} slots vs ${capacity} shifts (${n} staff × ${c.target}). Some people will exceed the target.`);
+  if (slots < capacity) add('blue', `Spare capacity: ${slots} slots vs ${capacity} target shifts, so some people get fewer than ${c.target}.`);
+  const last = workedIn(shiftWeek(key, -1));
+  const rested = activeStaff().filter(p => !last.has(p.id)).length;
+  if (last.size && rested * Math.min(c.target, days) < slots)
+    add('blue', `Rotation limit: only ${rested} active staff were off last week, so some who worked must work again.`);
+  const drafts = Object.keys(state.weeks).filter(k => k < key && yearOf(k) === yearOf(key) && !state.weeks[k].finalized && workedIn(k).size).sort();
+  if (drafts.length) add('amber', `Not finalized, so not counted in YTD: ${drafts.join(', ')}.`);
+  if (!w) return out;
+  const empty = cellsOf(w).filter(x => !x.sid).length;
+  if (empty) add('red', `${empty} unfilled slot(s).`);
+  w.cells.forEach((day, d) => {
+    const ids = day.map(x => x.sid).filter(Boolean);
+    if (new Set(ids).size < ids.length) add('red', `Double booking on ${DAY[w.days[d] - 1]}.`);
+  });
+  if (!w.finalized) {
+    const count = {};
+    for (const x of cellsOf(w)) if (x.sid) count[x.sid] = (count[x.sid] || 0) + 1;
+    const over = Object.keys(count).filter(id => count[id] > c.target);
+    if (over.length) add('amber', `Over target: ${over.map(id => `${person(id)?.name} (${count[id]})`).join(', ')}.`);
+    const inactive = Object.keys(count).filter(id => !person(id)?.active);
+    if (inactive.length) add('red', `Inactive staff still assigned: ${inactive.map(id => person(id)?.name || '?').join(', ')}.`);
+    if (w.days.join() !== [...c.days].sort().join() || perDay !== c.slots)
+      add('amber', 'Days or slots changed in settings. Press Generate to rebuild this week.');
+  }
+  return out;
+}
+
+/* =============== 5. Manual assignment =============== */
+function assign(d, s, sid) {
+  const w = state.weeks[ui.week]; if (!w || w.finalized) return;
+  const cell = w.cells[d][s], other = w.cells[d].findIndex((x, i) => i !== s && sid && x.sid === sid);
+  if (other >= 0) { w.cells[d][other].sid = cell.sid; w.cells[d][other].pinned = false; toast('Already on that day: swapped the two slots.'); }
+  cell.sid = sid || null; if (!sid) cell.pinned = false;
+  commit();
+}
+function swapCells(a, b) {
+  const w = state.weeks[ui.week]; if (!w || w.finalized) return;
+  const A = w.cells[a.d][a.s], B = w.cells[b.d][b.s];
+  if (a.d !== b.d && ((B.sid && w.cells[a.d].some((x, i) => i !== a.s && x.sid === B.sid)) ||
+                      (A.sid && w.cells[b.d].some((x, i) => i !== b.s && x.sid === A.sid)))) {
+    toast('Swap blocked: it would book someone twice in one day.'); ui.swap = null; return render();
+  }
+  [A.sid, B.sid] = [B.sid, A.sid]; [A.pinned, B.pinned] = [B.pinned, A.pinned];
+  ui.swap = null; commit();
+}
+
+/* =============== 6. Bulk paste parser =============== */
+function cleanName(s) {
+  return s.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+    .replace(/^\s*(?:\(?\d{1,3}\s*[.)\]:](?!\d)|\d{1,3}\s+-|[-*•·▪◦])\s*/, '')  // "1." "2)" "- "
+    .replace(/^["']+|["']+$/g, '').replace(/\s+/g, ' ').trim();
+}
+function parseBulk(text) {
+  const rows = [], isNum = v => /^\d+(\.\d+)?$/.test(v);
+  const push = (name, shifts, hours, error) => { if (name || error) rows.push({ name, shifts, hours, error }); };
+  for (const raw of text.split(/\r?\n/)) {
+    // Drop WhatsApp export prefixes BEFORE splitting: their timestamps contain commas.
+    const line = raw.replace(/[\u200E\u200F]/g, '')
+      .replace(/^\s*\[\d{1,4}[^\]]*\]\s*[^:]*:\s*/, '')
+      .replace(/^\s*\d{1,2}\/\d{1,2}\/\d{2,4},\s*[^-]*-\s*[^:]*:\s*/, '');
+    if (!line.trim()) continue;
+    const parts = line.split(/[,\t;，]/).map(x => x.trim());
+    while (parts.length > 1 && parts[parts.length - 1] === '') parts.pop();
+    // "1<tab>Ahmad" copied from a numbered spreadsheet column
+    if (parts.length > 1 && isNum(parts[0]) && line.includes('\t') && !isNum(parts[1])) parts.shift();
+    if (parts.length === 3 && !isNum(parts[0]) && isNum(parts[1]) && isNum(parts[2]))
+      push(cleanName(parts[0]), +parts[1], +parts[2]);
+    else if (parts.slice(1).some(isNum))
+      push(cleanName(parts[0]), null, null, 'Use: Name, Shifts, Hours');
+    else for (const p of parts) push(cleanName(p), null, null);
+  }
+  const seen = new Set(), existing = new Set(state.staff.map(p => p.name.toLowerCase()));
+  for (const r of rows) {
+    const k = r.name.toLowerCase();
+    if (!r.error && !r.name) r.error = 'Missing name';
+    if (r.error) continue;
+    r.dup = seen.has(k) ? 'paste' : existing.has(k) ? 'existing' : null;
+    seen.add(k);
+  }
+  return rows;
+}
+function importRows(rows, mode, atAverage) {
+  const year = yearOf(ui.week), avg = teamAverage(year), res = { added: 0, updated: 0, skipped: 0 };
+  for (const r of rows) {
+    if (r.error || r.dup === 'paste') { res.skipped++; continue; }
+    if (r.dup === 'existing') {
+      if (mode !== 'update') { res.skipped++; continue; }
+      const p = state.staff.find(p => p.name.toLowerCase() === r.name.toLowerCase());
+      p.active = true; p.name = r.name;
+      if (r.shifts !== null) setTotal(p, year, r.shifts, r.hours, 'Bulk update');
+      res.updated++; continue;
+    }
+    const useAvg = r.shifts === null && atAverage;
+    state.staff.push(newStaff(r.name, useAvg ? r1(avg.shifts) : r.shifts || 0, useAvg ? r1(avg.hours) : r.hours || 0, year));
+    res.added++;
+  }
+  return res;
+}
+
+/* =============== 7. Views =============== */
+const TABS = [['board','Schedule'], ['staff','Staff & Ledger'], ['charts','Analytics']];
+const COLORS = { red: 'bg-red-100 text-red-800', amber: 'bg-amber-100 text-amber-900', blue: 'bg-sky-100 text-sky-800' };
+let chart = null;
+
+function render() {
+  $('#tabs').innerHTML = TABS.map(([k, l]) => `<button data-act="tab" data-v="${k}" class="px-3 py-2 text-sm font-semibold rounded-t-lg ${ui.tab === k ? 'bg-slate-50 text-teal-800' : 'text-white'}">${l}</button>`).join('');
+  if (chart) { chart.destroy(); chart = null; }
+  $('#main').innerHTML = ui.tab === 'board' ? boardView() : ui.tab === 'staff' ? staffView() : chartsView();
+  if (ui.tab === 'charts') drawChart();
+}
+const varBadge = v => `<span class="badge ${v > 5 ? COLORS.amber : v < -5 ? COLORS.blue : 'bg-emerald-100 text-emerald-800'}">${v > 0 ? '+' : ''}${r1(v)}%</span>`;
+
+function weekNav() {
+  const k = ui.week, mon = fmtDate(k, 1), sun = fmtDate(k, 7);
+  return `<div class="flex flex-wrap items-center gap-2">
+    <button class="btn" data-act="week" data-v="-1" aria-label="Previous week">‹</button>
+    <input id="weekInput" aria-label="ISO week" value="${k}" size="9" class="font-bold text-center">
+    <button class="btn" data-act="week" data-v="1" aria-label="Next week">›</button>
+    <button class="btn" data-act="today">This week</button>
+    <span class="text-sm text-slate-500">${mon} – ${sun} ${yearOf(k)}</span></div>`;
+}
+function configBar() {
+  const c = state.config;
+  const field = (key, label, val, step = 1) => `<label class="text-xs font-semibold">${label}<input class="block w-full mt-1" type="number" min="0" step="${step}" data-cfg="${key}" value="${val}"></label>`;
+  return `<details class="card" ${ui.cfgOpen ? 'open' : ''} id="cfg"><summary class="font-semibold cursor-pointer">Parameters · ${c.slots}/day · ${c.hours}h · target ${c.target}/week</summary>
+  <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mt-3">
+    ${field('slots','Slots per day', c.slots)}${field('hours','Hours per shift', c.hours, .5)}${field('target','Target shifts/week', c.target)}
+    ${field('cooldown','Cooldown weight (shifts)', c.cooldown, .5)}
+    <label class="text-xs font-semibold">Rotation rule<select class="block w-full mt-1" data-cfg="rotation">
+      <option value="soft" ${c.rotation === 'soft' ? 'selected' : ''}>Soft (penalty)</option>
+      <option value="hard" ${c.rotation === 'hard' ? 'selected' : ''}>Hard (rested first)</option></select></label>
+  </div>
+  <div class="mt-3 text-xs font-semibold">Working days</div>
+  <div class="flex flex-wrap gap-3 mt-1">${DAY.map((d, i) => `<label class="text-sm"><input type="checkbox" data-day="${i + 1}" ${c.days.includes(i + 1) ? 'checked' : ''}> ${d}</label>`).join('')}</div>
+  <div class="mt-3 text-xs font-semibold">Hours per slot (blank = default ${c.hours})</div>
+  <div class="flex flex-wrap gap-2 mt-1">${Array.from({ length: c.slots }, (_, i) => `<label class="text-xs">Slot ${i + 1}<input class="block w-20" type="number" min="0" step=".5" data-slot="${i}" value="${c.slotHours[i] ?? ''}"></label>`).join('')}</div>
+  </details>`;
+}
+function cellView(w, d, s) {
+  const x = w.cells[d][s], lock = w.finalized;
+  const used = new Set(w.cells[d].map(c => c.sid));
+  const opts = state.staff.filter(p => p.active || p.id === x.sid)
+    .map(p => `<option value="${p.id}" ${p.id === x.sid ? 'selected' : ''}>${esc(p.name)}${p.id !== x.sid && used.has(p.id) ? ' (swap)' : ''}</option>`).join('');
+  const picked = ui.swap && ui.swap.d === d && ui.swap.s === s;
+  return `<div class="cell border border-slate-200 rounded-lg p-2 ${x.sid ? '' : 'empty'} ${picked ? 'sel' : ''}" data-d="${d}" data-s="${s}" draggable="${!lock}">
+    <div class="flex justify-between text-xs text-slate-500"><span>Slot ${s + 1}</span>${x.sid ? '' : '<b class="text-red-700">Unfilled</b>'}</div>
+    <select class="w-full my-1" data-assign ${lock ? 'disabled' : ''} aria-label="Staff for slot ${s + 1}"><option value="">— empty —</option>${opts}</select>
+    <div class="flex items-center gap-1">
+      <input type="number" min="0" step=".5" class="w-16 text-sm" data-hours value="${x.hours}" ${lock ? 'disabled' : ''} aria-label="Hours"><span class="text-xs">h</span>
+      <button class="btn ml-auto ${x.pinned ? 'btn-p' : ''}" data-act="pin" ${lock || !x.sid ? 'disabled' : ''} title="Pin">${x.pinned ? '🔒' : '📌'}</button>
+      <button class="btn" data-act="swap" ${lock ? 'disabled' : ''} title="Tap two slots to swap">⇄</button>
+    </div></div>`;
+}
+function boardView() {
+  const w = state.weeks[ui.week];
+  const warns = warnings(ui.week).map(x => `<div class="rounded-lg px-3 py-2 text-sm ${COLORS[x.level]}">${esc(x.text)}</div>`).join('');
+  const grid = !w ? `<div class="card text-center text-slate-500">No roster for ${ui.week} yet. Press <b>Generate Fair Schedule</b>.</div>` :
+    `<div class="grid gap-3 md:grid-cols-3 lg:grid-cols-5">${w.days.map((day, d) => `<div class="card space-y-2 !p-2">
+      <h3 class="font-bold">${DAY[day - 1]} <span class="font-normal text-slate-500 text-sm">${fmtDate(ui.week, day)}</span></h3>
+      ${w.cells[d].map((_, s) => cellView(w, d, s)).join('')}</div>`).join('')}</div>`;
+  return `<div class="card space-y-3">${weekNav()}
+    <div class="flex flex-wrap gap-2">
+      <button class="btn btn-p" data-act="generate" ${w?.finalized ? 'disabled' : ''}>Generate Fair Schedule</button>
+      ${w?.finalized ? '<button class="btn" data-act="unlock">Unlock to edit</button>' : `<button class="btn" data-act="finalize" ${w ? '' : 'disabled'}>Mark Week Finalized</button>`}
+      <button class="btn" data-act="csvWeek" ${w ? '' : 'disabled'}>Roster CSV</button>
+    </div>
+    ${w?.finalized ? '<span class="badge bg-emerald-100 text-emerald-800">✓ Finalized: counted in YTD</span>' : w ? '<span class="badge bg-slate-200">Draft: not yet in YTD</span>' : ''}
+  </div>${configBar()}${warns}${grid}${w ? impactView(w) : ''}
+  ${w?.audit.length ? `<details class="card"><summary class="font-semibold">Audit history</summary>${w.audit.map(a => `<p class="text-sm mt-1">${esc(new Date(a.at).toLocaleString('en-GB'))} · <b>${esc(a.action)}</b> ${esc(a.note || '')}</p>`).join('')}</details>` : ''}`;
+}
+/* Live projection: recalculates after every manual change. */
+function impactView(w) {
+  const year = yearOf(ui.week), before = ytd(year, ui.week), mine = {};
+  for (const x of cellsOf(w)) if (x.sid) { mine[x.sid] = mine[x.sid] || { s: 0, h: 0 }; mine[x.sid].s++; mine[x.sid].h += x.hours; }
+  const list = state.staff.filter(p => p.active || mine[p.id]);
+  const after = p => before[p.id].hours + (mine[p.id]?.h || 0);
+  const avg = list.reduce((n, p) => n + after(p), 0) / (list.length || 1);
+  return `<div class="card overflow-x-auto"><h3 class="font-bold mb-2">Fairness with this week included</h3><table>
+    <tr><th>Staff</th><th>Week</th><th>YTD shifts</th><th>YTD hours</th><th>vs avg</th></tr>
+    ${list.sort((a, b) => after(a) - after(b)).map(p => `<tr><td>${esc(p.name)}</td><td>${mine[p.id] ? `${mine[p.id].s} · ${r1(mine[p.id].h)}h` : 'off'}</td>
+    <td>${r1(before[p.id].shifts + (mine[p.id]?.s || 0))}</td><td>${r1(after(p))}</td><td>${varBadge(variance(after(p), avg))}</td></tr>`).join('')}</table></div>`;
+}
+function ledgerTable(compact) {
+  const year = yearOf(ui.week), t = ytd(year), avg = teamAverage(year);
+  const list = [...state.staff].sort((a, b) => b.active - a.active || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return `<table><tr><th>Staff</th><th>Shifts</th><th>Hours</th><th>Hrs vs avg</th>${compact ? '' : '<th>Weeks since</th><th>Actions</th>'}</tr>
+  ${list.map(p => { const w = weeksSince(p.id, ui.week); return `<tr class="${p.active ? '' : 'opacity-50'}">
+    <td>${esc(p.name)} ${p.active ? '' : '<span class="badge bg-slate-200">inactive</span>'}</td>
+    <td>${r1(t[p.id].shifts)}</td><td>${r1(t[p.id].hours)}</td><td>${p.active ? varBadge(variance(t[p.id].hours, avg.hours)) : '—'}</td>
+    ${compact ? '' : `<td>${w === null ? '—' : w}</td><td data-id="${p.id}">
+      <button class="btn" data-act="edit">Edit</button> <button class="btn" data-act="toggle">${p.active ? 'Deactivate' : 'Activate'}</button>
+      <button class="btn btn-d" data-act="remove">Remove</button></td>`}</tr>`; }).join('')}</table>`;
+}
+function staffView() {
+  const year = yearOf(ui.week), avg = teamAverage(year);
+  return `<div class="card flex flex-wrap gap-2 items-center">
+      <button class="btn btn-p" data-act="bulk">Bulk Add Staff</button><button class="btn" data-act="add">Add one</button>
+      <button class="btn" data-act="csvYtd">YTD CSV</button><button class="btn" data-act="exportJson">Backup JSON</button>
+      <button class="btn" data-act="importJson">Restore JSON</button>
+      ${state.staff.some(p => p.demo) ? '<button class="btn btn-d" data-act="clearDemo">Clear Demo Data</button>' : ''}
+    </div>
+    <div class="card overflow-x-auto"><h2 class="font-bold">YTD ${year} ledger</h2>
+    <p class="text-sm text-slate-500 mb-2">${activeStaff().length} active · average ${r1(avg.shifts)} shifts, ${r1(avg.hours)} h · finalized weeks only</p>
+    ${state.staff.length ? ledgerTable(false) : '<p>No staff yet. Use Bulk Add Staff.</p>'}</div>`;
+}
+const pieData = () => {
+  const t = ytd(yearOf(ui.week));
+  return state.staff.filter(p => t[p.id][ui.metric] > 0).map(p => ({ name: p.name, v: t[p.id][ui.metric] }));
+};
+function chartsView() {
+  return `<div class="card space-y-3">${weekNav()}
+    <div class="flex gap-2"><button class="btn ${ui.metric === 'hours' ? 'btn-p' : ''}" data-act="metric" data-v="hours">By Hours</button>
+    <button class="btn ${ui.metric === 'shifts' ? 'btn-p' : ''}" data-act="metric" data-v="shifts">By Shifts</button></div>
+    <h2 class="font-bold">YTD ${yearOf(ui.week)} share by ${ui.metric}</h2>
+    <div id="chartBox" style="position:relative;height:420px"><canvas id="pie" aria-label="YTD share chart"></canvas></div></div>
+    <div class="card overflow-x-auto">${ledgerTable(true)}</div>`;
+}
+function drawChart() {
+  const data = pieData(), total = data.reduce((n, d) => n + d.v, 0);
+  if (!window.Chart || !data.length) {
+    $('#chartBox').innerHTML = `<p class="text-slate-500">${data.length ? 'Chart library not loaded (offline?). The table below still works.' : 'No YTD data for this year yet.'}</p>`;
+    return;
+  }
+  chart = new Chart($('#pie'), { type: 'doughnut',
+    data: { labels: data.map(d => d.name), datasets: [{ data: data.map(d => d.v), backgroundColor: data.map((_, i) => `hsl(${Math.round(i * 137.5) % 360} 60% 50%)`) }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } },
+      tooltip: { callbacks: { label: c => ` ${r1(c.raw)} ${ui.metric} (${r1(c.raw / total * 100)}%)` } } } } });
+}
+
+/* =============== 8. Modals =============== */
+const openModal = html => { $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); };
+const closeModal = () => $('#modal').classList.add('hidden');
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4000);
+}
+function bulkModal() {
+  openModal(`<h2 class="font-bold text-lg">Bulk Add Staff</h2>
+    <p class="text-sm">One name per line, or comma-separated. Optional starting data: <code>Name, YTD Shifts, YTD Hours</code>.</p>
+    <textarea id="bulkText" class="w-full" rows="7" placeholder="1. Ahmad&#10;Siti&#10;Kumar, 10, 80"></textarea>
+    <label class="block text-sm">Duplicates of existing staff
+      <select id="dupMode"><option value="skip">Skip</option><option value="update">Update existing</option></select></label>
+    <label class="block text-sm"><input type="checkbox" id="atAvg"> Start new people without data at the team average (recommended mid-year; otherwise 0)</label>
+    <div id="preview" class="overflow-x-auto" style="max-height:40vh;overflow:auto"></div>
+    <div class="flex gap-2 justify-end"><button class="btn" data-act="close">Cancel</button><button class="btn btn-p" data-act="doImport" id="importBtn" disabled>Import</button></div>`);
+}
+function previewBulk() {
+  const rows = parseBulk($('#bulkText').value), mode = $('#dupMode').value, atAvg = $('#atAvg').checked, avg = teamAverage(yearOf(ui.week));
+  let n = 0;
+  const body = rows.map(r => {
+    let status, color = 'amber';
+    if (r.error) { status = r.error; color = 'red'; }
+    else if (r.dup === 'paste') status = 'Repeated in paste: skip';
+    else if (r.dup === 'existing') { status = mode === 'update' ? (r.shifts === null ? 'Exists: reactivate, keep YTD' : 'Exists: set YTD total') : 'Exists: skip'; if (mode === 'update') n++; }
+    else { status = 'New'; color = 'blue'; n++; }
+    const blank = r.shifts === null, useAvg = blank && atAvg && !r.dup;
+    const val = k => !blank ? r[k] : useAvg ? r1(avg[k]) : r.dup ? '—' : 0;
+    return `<tr><td>${esc(r.name)}</td><td>${r.error ? '—' : val('shifts')}</td><td>${r.error ? '—' : val('hours')}</td><td><span class="badge ${COLORS[color]}">${esc(status)}</span></td></tr>`;
+  }).join('');
+  $('#preview').innerHTML = rows.length ? `<table><tr><th>Name</th><th>Shifts</th><th>Hours</th><th>Status</th></tr>${body}</table>` : '';
+  $('#importBtn').disabled = !n; $('#importBtn').textContent = n ? `Import ${n}` : 'Import';
+}
+function staffModal(p) {
+  const year = yearOf(ui.week), t = p ? ytd(year)[p.id] : { shifts: 0, hours: 0 };
+  openModal(`<h2 class="font-bold text-lg">${p ? 'Edit staff' : 'Add staff'}</h2>
+    <label class="block text-sm">Name<input id="fName" class="block w-full" value="${p ? esc(p.name) : ''}"></label>
+    <div class="grid grid-cols-2 gap-3"><label class="text-sm">YTD ${year} shifts<input id="fShifts" type="number" step=".1" class="block w-full" value="${r1(t.shifts)}"></label>
+    <label class="text-sm">YTD ${year} hours<input id="fHours" type="number" step=".1" class="block w-full" value="${r1(t.hours)}"></label></div>
+    <label class="block text-sm">Reason for adjustment<input id="fNote" class="block w-full" placeholder="e.g. mid-year import"></label>
+    ${p ? '' : '<button class="btn" data-act="useAvg">Fill with team average</button>'}
+    ${p?.log.length ? `<div class="text-xs text-slate-500">${p.log.slice(-5).map(l => `<p>${esc(l.at.slice(0, 10))}: ${esc(l.note)}</p>`).join('')}</div>` : ''}
+    <div class="flex gap-2 justify-end"><button class="btn" data-act="close">Cancel</button><button class="btn btn-p" data-act="saveStaff" data-v="${p ? p.id : ''}">Save</button></div>`);
+}
+
+/* =============== 9. Exports =============== */
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+/* Quote every field; neutralise spreadsheet formulas in text. */
+const csv = rows => '\uFEFF' + rows.map(r => r.map(v => {
+  let s = String(v);
+  if (typeof v === 'string' && /^[=+\-@]/.test(s)) s = "'" + s;
+  return `"${s.replace(/"/g, '""')}"`;
+}).join(',')).join('\r\n');
+function weekCsv() {
+  const w = state.weeks[ui.week], rows = [['Week','Day','Date','Slot','Staff','Hours','Pinned','Status']];
+  w.cells.forEach((day, d) => day.forEach((x, s) => rows.push([ui.week, DAY[w.days[d] - 1], `${fmtDate(ui.week, w.days[d])}`, s + 1,
+    person(x.sid)?.name || 'UNFILLED', x.hours, x.pinned ? 'yes' : 'no', w.finalized ? 'Finalized' : 'Draft'])));
+  download(`roster-${ui.week}.csv`, csv(rows), 'text/csv');
+}
+function ytdCsv() {
+  const year = yearOf(ui.week), t = ytd(year), avg = teamAverage(year);
+  download(`ytd-${year}.csv`, csv([['Staff','Active','YTD Shifts','YTD Hours','Hours vs team avg %','Weeks since last shift'],
+    ...state.staff.map(p => [p.name, p.active ? 'yes' : 'no', r1(t[p.id].shifts), r1(t[p.id].hours),
+      p.active ? r1(variance(t[p.id].hours, avg.hours)) : '', weeksSince(p.id, ui.week) ?? ''])]), 'text/csv');
+}
+function importJson() {
+  const input = document.createElement('input'); input.type = 'file'; input.accept = '.json,application/json';
+  input.onchange = async () => {
+    try {
+      const s = JSON.parse(await input.files[0].text());
+      if (!validState(s)) throw new Error('Not a ShiftFair backup');
+      if (!confirm('Replace all data on this device with the backup?')) return;
+      state = { ...emptyState(), ...s, config: { ...defaultConfig(), ...s.config } }; commit(); toast('Backup restored.');
+    } catch (e) { toast('Restore failed: ' + e.message); }
+  };
+  input.click();
+}
+
+/* =============== 10. Online view (Firebase) =============== */
+/* Paste your web app config here, e.g. { apiKey: "...", authDomain: "...", projectId: "...", appId: "..." } */
+const FIREBASE_CONFIG = null;
+
+const VIEW_MODE = new URLSearchParams(location.search).has('view');
+let cloud = null, publishTimer = null, publishSeq = 0;
+const status = text => { $('#syncStatus').textContent = text; };
+const viewLink = () => location.href.split(/[?#]/)[0] + '?view';
+const loadScript = src => new Promise((ok, no) => {
+  const s = document.createElement('script'); s.src = src; s.onload = ok;
+  s.onerror = () => no(new Error('Could not load Firebase (offline?)')); document.head.appendChild(s);
+});
+async function initCloud() {
+  const base = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-';
+  await loadScript(base + 'app-compat.js');
+  await loadScript(base + 'firestore-compat.js');
+  if (!VIEW_MODE) await loadScript(base + 'auth-compat.js');
+  firebase.initializeApp(FIREBASE_CONFIG);
+  cloud = { doc: firebase.firestore().collection('shiftfair').doc('view'), auth: VIEW_MODE ? null : firebase.auth() };
+}
+
+/* Only what staff may see: names, rosters and YTD totals. No notes or settings. */
+function viewData() {
+  const now = isoWeekOf(new Date()), year = yearOf(now), t = ytd(year);
+  return {
+    year,
+    names: activeStaff().map(p => p.name),
+    ytd: activeStaff().map(p => [p.name, r1(t[p.id].shifts), r1(t[p.id].hours)]),
+    weeks: Object.keys(state.weeks).filter(k => k >= now).sort().map(k => {
+      const w = state.weeks[k];
+      return { key: k, final: w.finalized, days: w.days.map((day, d) => ({ day,
+        cells: w.cells[d].map(x => [person(x.sid)?.name || 'Unfilled', x.hours]) })) };
+    })
+  };
+}
+function queuePublish() {
+  if (VIEW_MODE || !cloud?.auth.currentUser) return;
+  clearTimeout(publishTimer);
+  status('Publishing…');
+  publishTimer = setTimeout(publishView, 1200);
+}
+async function publishView() {
+  if (!cloud?.auth.currentUser) return toast('Sign in first.');
+  if (state.staff.some(p => p.demo)) return status('Not published: clear the demo data first');
+  const seq = ++publishSeq;
+  status('Publishing… (waits if you are offline)');
+  try {
+    await cloud.doc.set({ at: Date.now(), json: JSON.stringify(viewData()) });
+    if (seq === publishSeq) status('Online view updated ' + new Date().toLocaleTimeString('en-GB'));
+  } catch (e) {
+    status(e.code === 'permission-denied' ? 'Not published: check the Firestore rules and your UID' : 'Not published: ' + e.message);
+  }
+}
+function onlineModal() {
+  const user = cloud?.auth.currentUser;
+  openModal(`<h2 class="font-bold text-lg">Online view</h2>${!cloud ? '<p>Firebase has not loaded. Check your internet and the config, then reload.</p>' : user ? `
+    <p class="text-sm">Signed in as ${esc(user.email)}. Changes publish automatically.</p>
+    <p class="text-sm break-all">Your UID: <b>${esc(user.uid)}</b></p>
+    <p class="text-sm break-all">Staff link: ${esc(viewLink())}</p>
+    <div class="flex flex-wrap gap-2"><button class="btn btn-p" data-act="copyLink">Copy staff link</button>
+    <button class="btn" data-act="publishNow">Publish now</button><button class="btn btn-d" data-act="signOut">Sign out</button></div>` : `
+    <label class="block text-sm">Email<input id="fbEmail" type="email" class="block w-full" autocomplete="username"></label>
+    <label class="block text-sm">Password<input id="fbPass" type="password" class="block w-full" autocomplete="current-password"></label>
+    <button class="btn btn-p" data-act="signIn">Sign in</button>`}
+    <button class="btn" data-act="close">Close</button>`);
+}
+async function signIn() {
+  try { await cloud.auth.signInWithEmailAndPassword($('#fbEmail').value.trim(), $('#fbPass').value); onlineModal(); }
+  catch (e) { toast('Sign in failed: ' + e.message); }
+}
+async function signOut() { await cloud.auth.signOut(); closeModal(); }
+async function copyLink() {
+  try { await navigator.clipboard.writeText(viewLink()); toast('Link copied.'); }
+  catch (e) { toast(viewLink()); }
+}
+
+/* Staff page: read-only weekly calendar, refreshes by itself. */
+function startViewer() {
+  const ME = 'shiftfair.me';
+  let data = null, updated = 0, week = null, who = '';
+  try { who = localStorage.getItem(ME) || ''; } catch (e) {}
+  $('#tabs').innerHTML = '';
+  const message = t => { $('#main').innerHTML = `<div class="card">${esc(t)}</div>`; };
+  const draw = () => {
+    status('View only · updated ' + new Date(updated).toLocaleString('en-GB'));
+    const now = isoWeekOf(new Date()), weeks = data.weeks.filter(w => w.key >= now);
+    if (!weeks.length) return message('No upcoming roster yet.');
+    if (!data.names.includes(who)) who = '';
+    const i = Math.max(0, weeks.findIndex(w => w.key === week)), w = weeks[i];
+    week = w.key;
+    const today = new Date(), todayDay = now === w.key ? (today.getDay() || 7) : 0;
+    const mine = w.days.filter(d => d.cells.some(c => c[0] === who));
+    const hours = w.days.flatMap(d => d.cells).filter(c => c[0] === who).reduce((n, c) => n + c[1], 0);
+    const summary = !who ? 'Choose your name to highlight your shifts.'
+      : mine.length ? `You work ${mine.map(d => DAY[d.day - 1]).join(', ')} · ${r1(hours)} h` : 'You have no shifts this week.';
+    const columns = w.days.map(d => `<div class="day ${d.day === todayDay ? 'today' : ''}">
+      <div class="head"><b>${DAY[d.day - 1]}</b><span>${fmtDate(w.key, d.day)}</span></div>
+      ${d.cells.map(c => `<div class="chip ${who && c[0] === who ? 'me' : who ? 'other' : ''} ${c[0] === 'Unfilled' ? 'open' : ''}">${esc(c[0])}<small>${esc(c[1])} h</small></div>`).join('')}</div>`).join('');
+    $('#main').innerHTML = `<label class="block font-semibold">Your name<select id="who" class="w-full mt-1"><option value="">Everyone</option>${data.names.map(n => `<option ${n === who ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <div class="weekbar"><button class="btn" data-week="${i - 1}" ${i ? '' : 'disabled'} aria-label="Previous week">‹</button>
+        <div><b>${fmtDate(w.key, w.days[0].day)} – ${fmtDate(w.key, w.days[w.days.length - 1].day)}</b><br><small>${esc(w.key)} · ${w.final ? 'Final' : 'Draft, may change'}</small></div>
+        <button class="btn" data-week="${i + 1}" ${i < weeks.length - 1 ? '' : 'disabled'} aria-label="Next week">›</button></div>
+      <p class="card font-semibold">${esc(summary)}</p>
+      <div class="cal" style="grid-template-columns:repeat(${w.days.length},minmax(0,1fr))">${columns}</div>
+      <details class="card"><summary class="font-semibold">YTD ${esc(data.year)}</summary><table><tr><th>Staff</th><th>Shifts</th><th>Hours</th></tr>${data.ytd.filter(r => !who || r[0] === who).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table></details>`;
+    $('#main').querySelectorAll('[data-week]').forEach(b => b.onclick = () => { week = weeks[+b.dataset.week].key; draw(); });
+    $('#who').onchange = e => { who = e.target.value; try { localStorage.setItem(ME, who); } catch (x) {} draw(); };
+  };
+  status('View only');
+  if (!FIREBASE_CONFIG) return message('Online view is not set up yet.');
+  message('Loading…');
+  initCloud().then(() => cloud.doc.onSnapshot(snap => {
+    if (!snap.exists) return message('Nothing published yet.');
+    data = JSON.parse(snap.data().json); updated = snap.data().at; draw();
+  }, () => message('Could not load the roster. Ask your scheduler.'))).catch(e => message(e.message));
+}
+async function startScheduler() {
+  save(); render();
+  if (!FIREBASE_CONFIG) return;
+  $('#onlineBtn').classList.remove('hidden');
+  try {
+    await initCloud();
+    cloud.auth.onAuthStateChanged(user => user ? queuePublish() : status('Signed out: changes are not published'));
+  } catch (e) { status(e.message); }
+}
+
+/* =============== 11. Events =============== */
+const cellPos = el => { const c = el.closest('.cell'); return { d: +c.dataset.d, s: +c.dataset.s }; };
+const actions = {
+  tab: v => { ui.tab = v; ui.swap = null; render(); },
+  week: v => { ui.week = shiftWeek(ui.week, +v); ui.swap = null; render(); },
+  today: () => { ui.week = isoWeekOf(new Date()); render(); },
+  generate: () => { if (generate(ui.week)) commit(); },
+  finalize: () => {
+    const w = state.weeks[ui.week], empty = cellsOf(w).filter(x => !x.sid).length;
+    if (w.cells.some(day => { const i = day.map(x => x.sid).filter(Boolean); return new Set(i).size < i.length; })) return toast('Fix the double booking first.');
+    if (!confirm(`Finalize ${ui.week}${empty ? ` with ${empty} unfilled slot(s)` : ''}? Its shifts will count toward YTD.`)) return;
+    w.finalized = true; w.audit.push({ at: new Date().toISOString(), action: 'Finalized' }); commit();
+  },
+  unlock: () => {
+    const note = (prompt('Reason for unlocking (saved in the audit history):') || '').trim();
+    if (!note) return toast('A reason is required to unlock.');
+    const w = state.weeks[ui.week]; w.finalized = false; w.audit.push({ at: new Date().toISOString(), action: 'Unlocked', note }); commit();
+  },
+  pin: (v, el) => { const p = cellPos(el), x = state.weeks[ui.week].cells[p.d][p.s]; x.pinned = !x.pinned; commit(); },
+  swap: (v, el) => {
+    const p = cellPos(el);
+    if (!ui.swap) { ui.swap = p; render(); toast('Now tap ⇄ on the slot to swap with.'); }
+    else if (ui.swap.d === p.d && ui.swap.s === p.s) { ui.swap = null; render(); }
+    else swapCells(ui.swap, p);
+  },
+  bulk: bulkModal, close: closeModal, add: () => staffModal(null),
+  doImport: () => {
+    const r = importRows(parseBulk($('#bulkText').value), $('#dupMode').value, $('#atAvg').checked);
+    closeModal(); commit(); toast(`Added ${r.added}, updated ${r.updated}, skipped ${r.skipped}.`);
+  },
+  useAvg: () => { const a = teamAverage(yearOf(ui.week)); $('#fShifts').value = r1(a.shifts); $('#fHours').value = r1(a.hours); },
+  edit: (v, el) => staffModal(person(el.closest('[data-id]').dataset.id)),
+  saveStaff: v => {
+    const name = $('#fName').value.trim().replace(/\s+/g, ' '), year = yearOf(ui.week);
+    if (!name) return toast('Name is required.');
+    if (state.staff.some(p => p.id !== v && p.name.toLowerCase() === name.toLowerCase())) return toast('That name already exists.');
+    let p = person(v); const isNew = !p;
+    if (isNew) { p = newStaff(name, 0, 0, year); state.staff.push(p); }
+    p.name = name;
+    const before = ytd(year)[p.id], s = num($('#fShifts').value, before.shifts), h = num($('#fHours').value, before.hours);
+    if (r1(before.shifts) !== s || r1(before.hours) !== h) setTotal(p, year, s, h, $('#fNote').value.trim() || 'Manual adjustment');
+    closeModal(); commit();
+  },
+  toggle: (v, el) => { const p = person(el.closest('[data-id]').dataset.id); p.active = !p.active; commit(); },
+  remove: (v, el) => {
+    const p = person(el.closest('[data-id]').dataset.id);
+    const used = Object.values(state.weeks).some(w => cellsOf(w).some(x => x.sid === p.id));
+    if (used) { p.active = false; commit(); return toast(`${p.name} has roster history, so was deactivated instead.`); }
+    if (confirm(`Permanently remove ${p.name}?`)) { state.staff = state.staff.filter(x => x !== p); commit(); }
+  },
+  clearDemo: () => {
+    if (!confirm('Remove the demo staff and any roster slots they hold?')) return;
+    const demo = new Set(state.staff.filter(p => p.demo).map(p => p.id));
+    state.staff = state.staff.filter(p => !p.demo);
+    for (const [k, w] of Object.entries(state.weeks)) {
+      for (const x of cellsOf(w)) if (demo.has(x.sid)) { x.sid = null; x.pinned = false; }
+      if (!cellsOf(w).some(x => x.sid)) delete state.weeks[k];
+    }
+    commit();
+  },
+  metric: v => { ui.metric = v; render(); },
+  csvWeek: weekCsv, online: onlineModal, signIn, signOut, publishNow: publishView, copyLink, csvYtd: ytdCsv, importJson,
+  exportJson: () => download(`shiftfair-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(state, null, 2), 'application/json')
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (el && !el.disabled) actions[el.dataset.act](el.dataset.v, el);
+});
+document.addEventListener('input', e => { if (['bulkText','dupMode','atAvg'].includes(e.target.id)) previewBulk(); });
+document.addEventListener('change', e => {
+  const t = e.target, d = t.dataset, c = state.config;
+  if (t.id === 'weekInput') {
+    const k = t.value.trim().toUpperCase();
+    if (/^\d{4}-W\d{2}$/.test(k) && shiftWeek(k, 0) === k) ui.week = k; else toast('Use a valid ISO week, e.g. 2026-W53.');
+    return render();
+  }
+  if ('assign' in d) { const p = cellPos(t); return assign(p.d, p.s, t.value); }
+  if ('hours' in d) { const p = cellPos(t), x = state.weeks[ui.week].cells[p.d][p.s]; x.hours = Math.min(24, num(t.value, x.hours)); x.custom = true; return commit(); }
+  if (d.cfg) {
+    if (d.cfg === 'rotation') c.rotation = t.value;
+    else {
+      const v = num(t.value, c[d.cfg]);
+      c[d.cfg] = d.cfg === 'slots' ? Math.min(30, Math.max(1, Math.round(v))) : d.cfg === 'target' ? Math.min(7, Math.max(1, Math.round(v))) : Math.min(24, v);
+    }
+  } else if (d.day) {
+    const days = new Set(c.days); t.checked ? days.add(+d.day) : days.delete(+d.day);
+    if (days.size) c.days = [...days].sort(); else toast('Keep at least one working day.');
+  } else if (d.slot !== undefined) {
+    c.slotHours[+d.slot] = t.value === '' ? null : Math.min(24, num(t.value, c.hours));
+  } else return;
+  ui.cfgOpen = true; commit();
+});
+document.addEventListener('toggle', e => { if (e.target.id === 'cfg') ui.cfgOpen = e.target.open; }, true);
+/* Desktop drag and drop (touch screens use the ⇄ button). */
+let dragFrom = null;
+document.addEventListener('dragstart', e => { const c = e.target.closest?.('.cell'); if (c) { dragFrom = cellPos(c); e.dataTransfer.setData('text/plain', 'cell'); } });
+document.addEventListener('dragover', e => { if (dragFrom && e.target.closest?.('.cell')) e.preventDefault(); });
+document.addEventListener('drop', e => { const c = e.target.closest?.('.cell'); if (c && dragFrom) { e.preventDefault(); swapCells(dragFrom, cellPos(c)); } dragFrom = null; });
+document.addEventListener('dragend', () => { dragFrom = null; });
+window.addEventListener('storage', e => { if (!VIEW_MODE && e.key === STORE) { state = load(); render(); } });
+
+VIEW_MODE ? startViewer() : startScheduler();
+</script>
+</body>
+</html>
