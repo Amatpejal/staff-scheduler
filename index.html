@@ -592,7 +592,14 @@ function importJson() {
 
 /* =============== 10. Online view (Firebase) =============== */
 /* Paste your web app config here, e.g. { apiKey: "...", authDomain: "...", projectId: "...", appId: "..." } */
-const FIREBASE_CONFIG = null;
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD4OTUzFz6TTIXXHPouRoEsTsGO_k0B3zc",
+  authDomain: "nurul-apps.firebaseapp.com",
+  projectId: "nurul-apps",
+  storageBucket: "nurul-apps.firebasestorage.app",
+  messagingSenderId: "360386157192",
+  appId: "1:360386157192:web:f91f3563027c7d89ab9d3d"
+};
 
 const VIEW_MODE = new URLSearchParams(location.search).has('view');
 let cloud = null;
