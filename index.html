@@ -12,8 +12,8 @@
   SETUP
   1. console.firebase.google.com: create a project, add a Web app,
      and paste its config into FIREBASE_CONFIG (search for it below).
-  2. Authentication: enable Email/Password, add ONE user (you),
-     then Settings > User actions: turn off sign-up.
+  2. Authentication > Sign-in method: enable Google. Then Settings >
+     Authorized domains: add YOURNAME.github.io
   3. Firestore Database: create it, then set these Rules with your UID
      (ShiftFair shows it when you sign in):
 
@@ -440,6 +440,7 @@ function boardView() {
       <button class="btn btn-p" data-act="generate" ${w?.finalized ? 'disabled' : ''}>Generate Fair Schedule</button>
       ${w?.finalized ? '<button class="btn" data-act="unlock">Unlock to edit</button>' : `<button class="btn" data-act="finalize" ${w ? '' : 'disabled'}>Mark Week Finalized</button>`}
       <button class="btn" data-act="csvWeek" ${w ? '' : 'disabled'}>Roster CSV</button>
+      <button class="btn btn-p" data-act="shareLink">📤 Share to apps</button>
     </div>
     ${w?.finalized ? '<span class="badge bg-emerald-100 text-emerald-800">✓ Finalized: counted in YTD</span>' : w ? '<span class="badge bg-slate-200">Draft: not yet in YTD</span>' : ''}
   </div>${configBar()}${warns}${grid}${w ? impactView(w) : ''}
@@ -589,7 +590,14 @@ function importJson() {
 
 /* =============== 10. Online view (Firebase) =============== */
 /* Paste your web app config here, e.g. { apiKey: "...", authDomain: "...", projectId: "...", appId: "..." } */
-const FIREBASE_CONFIG = null;
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD4OTUzFz6TTIXXHPouRoEsTsGO_k0B3zc",
+  authDomain: "nurul-apps.firebaseapp.com",
+  projectId: "nurul-apps",
+  storageBucket: "nurul-apps.firebasestorage.app",
+  messagingSenderId: "360386157192",
+  appId: "1:360386157192:web:f91f3563027c7d89ab9d3d"
+};
 
 const VIEW_MODE = new URLSearchParams(location.search).has('view');
 let cloud = null, publishTimer = null, publishSeq = 0;
@@ -646,21 +654,43 @@ function onlineModal() {
     <p class="text-sm">Signed in as ${esc(user.email)}. Changes publish automatically.</p>
     <p class="text-sm break-all">Your UID: <b>${esc(user.uid)}</b></p>
     <p class="text-sm break-all">Staff link: ${esc(viewLink())}</p>
-    <div class="flex flex-wrap gap-2"><button class="btn btn-p" data-act="copyLink">Copy staff link</button>
+    <div class="flex flex-wrap gap-2"><button class="btn btn-p" data-act="shareLink">📤 Share to apps</button><button class="btn" data-act="copyLink">Copy staff link</button>
     <button class="btn" data-act="publishNow">Publish now</button><button class="btn btn-d" data-act="signOut">Sign out</button></div>` : `
-    <label class="block text-sm">Email<input id="fbEmail" type="email" class="block w-full" autocomplete="username"></label>
-    <label class="block text-sm">Password<input id="fbPass" type="password" class="block w-full" autocomplete="current-password"></label>
-    <button class="btn btn-p" data-act="signIn">Sign in</button>`}
+    <p class="text-sm">Sign in to publish changes to your staff. Use Chrome or Safari, not the browser inside another app.</p>
+    <button class="btn btn-p" data-act="signIn">Sign in with Google</button>`}
     <button class="btn" data-act="close">Close</button>`);
 }
 async function signIn() {
-  try { await cloud.auth.signInWithEmailAndPassword($('#fbEmail').value.trim(), $('#fbPass').value); onlineModal(); }
-  catch (e) { toast('Sign in failed: ' + e.message); }
+  const provider = new firebase.auth.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try { await cloud.auth.signInWithPopup(provider); onlineModal(); }   // must run directly from the tap
+  catch (e) {
+    const help = { 'auth/unauthorized-domain': `Add ${location.hostname} to Authorized domains in Firebase.`,
+      'auth/operation-not-allowed': 'Enable Google under Authentication > Sign-in method.',
+      'auth/popup-blocked': 'Allow pop-ups for this site, then try again.' };
+    if (e.code !== 'auth/popup-closed-by-user') toast(help[e.code] || 'Sign in failed: ' + e.message);
+  }
 }
 async function signOut() { await cloud.auth.signOut(); closeModal(); }
 async function copyLink() {
   try { await navigator.clipboard.writeText(viewLink()); toast('Link copied.'); }
   catch (e) { toast(viewLink()); }
+}
+
+/* Phone share sheet (WhatsApp, Telegram, email...), with fallback buttons on computers. */
+async function shareLink() {
+  if (!FIREBASE_CONFIG || location.protocol !== 'https:') return toast('Finish the Firebase setup and open your GitHub link first.');
+  const url = viewLink(), text = 'Staff roster: tap the link and choose your name.';
+  if (navigator.share) {
+    try { return await navigator.share({ title: 'Staff Roster', text, url }); }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const u = encodeURIComponent(url), t = encodeURIComponent(text);
+  const link = (label, href) => `<a class="btn" target="_blank" rel="noopener" href="${esc(href)}">${label}</a>`;
+  openModal(`<h2 class="font-bold text-lg">Share staff link</h2><p class="text-sm break-all">${esc(url)}</p><div class="flex flex-wrap gap-2">
+    ${link('WhatsApp', `https://wa.me/?text=${t}%20${u}`)}${link('Telegram', `https://t.me/share/url?url=${u}&text=${t}`)}
+    ${link('Email', `mailto:?subject=Staff%20Roster&body=${t}%0A${u}`)}
+    <button class="btn" data-act="copyLink">Copy link</button><button class="btn" data-act="close">Close</button></div>`);
 }
 
 /* Staff page: read-only weekly calendar, refreshes by itself. */
@@ -774,7 +804,7 @@ const actions = {
     commit();
   },
   metric: v => { ui.metric = v; render(); },
-  csvWeek: weekCsv, online: onlineModal, signIn, signOut, publishNow: publishView, copyLink, csvYtd: ytdCsv, importJson,
+  csvWeek: weekCsv, online: onlineModal, signIn, signOut, publishNow: publishView, copyLink, shareLink, csvYtd: ytdCsv, importJson,
   exportJson: () => download(`shiftfair-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(state, null, 2), 'application/json')
 };
 document.addEventListener('click', e => {
