@@ -57,6 +57,15 @@
   .chip.other{opacity:.45}
   .chip.me{background:#0f766e;color:#fff;font-weight:700}.chip.me small{color:#ccfbf1}
   .chip.open{background:#fee2e2;color:#991b1b;opacity:1}
+  .status{font-size:.75rem;display:inline-block;border-radius:999px;padding:.1rem .6rem;background:rgba(255,255,255,.18)}
+  .status.ok{background:#dcfce7;color:#166534}.status.busy{background:#fef3c7;color:#92400e}.status.bad{background:#fee2e2;color:#991b1b}
+  .more{position:relative}.more summary{list-style:none;display:inline-block}
+  .more>div{position:absolute;right:0;z-index:20;margin-top:4px;display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid #cbd5e1;border-radius:.5rem;padding:6px;white-space:nowrap}
+  .daytabs{display:none;gap:4px}.daytabs .btn{flex:1;padding:.5rem 0}
+  .daycol{padding:.5rem}
+  @media (max-width:767px){.daytabs{display:flex}.daycol:not(.on){display:none}
+    .more>div{left:0;right:auto}
+    .cell select{min-height:44px}.cell .btn{min-width:44px;min-height:44px}}
   .cell.sel{outline:3px solid #0f766e}
   .cell.empty{background:#fef2f2;border-color:#fca5a5}
 </style>
@@ -64,8 +73,8 @@
 <body class="bg-slate-50 text-slate-800">
 <header class="bg-teal-700 text-white">
   <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
-    <div><h1 class="text-xl font-bold">ShiftFair</h1><p class="text-xs opacity-80" id="syncStatus">Saved on this device</p></div>
-    <button class="btn text-slate-800 hidden" data-act="online" id="onlineBtn">☁ Online</button>
+    <div><h1 class="text-xl font-bold">ShiftFair</h1><p class="status" id="syncStatus">Saved on this device</p></div>
+    <button class="btn text-slate-800 hidden" data-act="online" id="onlineBtn">Sign in</button>
   </div>
   <nav class="max-w-6xl mx-auto px-4 flex gap-1" id="tabs"></nav>
 </header>
@@ -304,8 +313,22 @@ function warnings(key) {
 }
 
 /* =============== 5. Manual assignment =============== */
+const undoStack = [];
+function remember() {
+  const w = state.weeks[ui.week];
+  undoStack.push({ week: ui.week, data: w ? JSON.stringify(w) : null });
+  if (undoStack.length > 30) undoStack.shift();
+}
+const canUndo = () => undoStack.some(u => u.week === ui.week) && !state.weeks[ui.week]?.finalized;
+function undo() {
+  const i = undoStack.map(u => u.week).lastIndexOf(ui.week); if (i < 0) return;
+  const [u] = undoStack.splice(i, 1);
+  if (u.data) state.weeks[u.week] = JSON.parse(u.data); else delete state.weeks[u.week];
+  ui.swap = null; commit(); toast('Undone.');
+}
 function assign(d, s, sid) {
   const w = state.weeks[ui.week]; if (!w || w.finalized) return;
+  remember(); w.edited = true;
   const cell = w.cells[d][s], other = w.cells[d].findIndex((x, i) => i !== s && sid && x.sid === sid);
   if (other >= 0) { w.cells[d][other].sid = cell.sid; w.cells[d][other].pinned = false; toast('Already on that day: swapped the two slots.'); }
   cell.sid = sid || null; if (!sid) cell.pinned = false;
@@ -318,6 +341,7 @@ function swapCells(a, b) {
                       (A.sid && w.cells[b.d].some((x, i) => i !== b.s && x.sid === A.sid)))) {
     toast('Swap blocked: it would book someone twice in one day.'); ui.swap = null; return render();
   }
+  remember(); w.edited = true;
   [A.sid, B.sid] = [B.sid, A.sid]; [A.pinned, B.pinned] = [B.pinned, A.pinned];
   ui.swap = null; commit();
 }
@@ -433,19 +457,23 @@ function cellView(w, d, s) {
 function boardView() {
   const w = state.weeks[ui.week];
   const warns = warnings(ui.week).map(x => `<div class="rounded-lg px-3 py-2 text-sm ${COLORS[x.level]}">${esc(x.text)}</div>`).join('');
+  const todayIndex = w && ui.week === isoWeekOf(new Date()) ? w.days.indexOf(new Date().getDay() || 7) : -1;
+  if (w && (ui.dayWeek !== ui.week || !(ui.day < w.days.length))) { ui.day = Math.max(0, todayIndex); ui.dayWeek = ui.week; }
+  const dayTabs = !w ? '' : `<div class="daytabs">${w.days.map((day, d) => `<button class="btn ${d === ui.day ? 'btn-p' : ''}" data-act="day" data-v="${d}">${DAY[day - 1]}${w.cells[d].some(x => !x.sid) ? ' ⚠️' : ''}</button>`).join('')}</div>`;
   const grid = !w ? `<div class="card text-center text-slate-500">No roster for ${ui.week} yet. Press <b>Generate Fair Schedule</b>.</div>` :
-    `<div class="grid gap-3 md:grid-cols-3 lg:grid-cols-5">${w.days.map((day, d) => `<div class="card space-y-2 !p-2">
+    `<div class="grid gap-3 md:grid-cols-3 lg:grid-cols-5">${w.days.map((day, d) => `<div class="card space-y-2 daycol ${d === ui.day ? 'on' : ''}">
       <h3 class="font-bold">${DAY[day - 1]} <span class="font-normal text-slate-500 text-sm">${fmtDate(ui.week, day)}</span></h3>
       ${w.cells[d].map((_, s) => cellView(w, d, s)).join('')}</div>`).join('')}</div>`;
   return `<div class="card space-y-3">${weekNav()}
     <div class="flex flex-wrap gap-2">
       <button class="btn btn-p" data-act="generate" ${w?.finalized ? 'disabled' : ''}>Generate Fair Schedule</button>
       ${w?.finalized ? '<button class="btn" data-act="unlock">Unlock to edit</button>' : `<button class="btn" data-act="finalize" ${w ? '' : 'disabled'}>Mark Week Finalized</button>`}
-      <button class="btn" data-act="csvWeek" ${w ? '' : 'disabled'}>Roster CSV</button>
-      <button class="btn btn-p" data-act="shareLink">📤 Share to apps</button>
+      <button class="btn" data-act="shareLink">📤 Share</button>
+      <button class="btn" data-act="undo" ${canUndo() ? '' : 'disabled'}>↶ Undo</button>
+      <details class="more"><summary class="btn">More</summary><div><button class="btn" data-act="csvWeek" ${w ? '' : 'disabled'}>Download roster CSV</button></div></details>
     </div>
     ${w?.finalized ? '<span class="badge bg-emerald-100 text-emerald-800">✓ Finalized: counted in YTD</span>' : w ? '<span class="badge bg-slate-200">Draft: not yet in YTD</span>' : ''}
-  </div>${configBar()}${warns}${grid}${w ? impactView(w) : ''}
+  </div>${configBar()}${warns}${dayTabs}${grid}${w ? impactView(w) : ''}
   ${w?.audit.length ? `<details class="card"><summary class="font-semibold">Audit history</summary>${w.audit.map(a => `<p class="text-sm mt-1">${esc(new Date(a.at).toLocaleString('en-GB'))} · <b>${esc(a.action)}</b> ${esc(a.note || '')} ${esc(a.by || '')}</p>`).join('')}</details>` : ''}`;
 }
 /* Live projection: recalculates after every manual change. */
@@ -475,9 +503,11 @@ function staffView() {
   const year = yearOf(ui.week), avg = teamAverage(year);
   return `<div class="card flex flex-wrap gap-2 items-center">
       <button class="btn btn-p" data-act="bulk">Bulk Add Staff</button><button class="btn" data-act="add">Add one</button>
-      <button class="btn" data-act="csvYtd">YTD CSV</button><button class="btn" data-act="exportJson">Backup JSON</button>
-      <button class="btn" data-act="importJson">Restore JSON</button>
-      ${state.staff.some(p => p.demo) ? '<button class="btn btn-d" data-act="clearDemo">Clear Demo Data</button>' : ''}
+      <details class="more"><summary class="btn">More</summary><div>
+        <button class="btn" data-act="csvYtd">Download YTD CSV</button><button class="btn" data-act="exportJson">Backup JSON</button>
+        <button class="btn" data-act="importJson">Restore JSON</button>
+        ${state.staff.some(p => p.demo) ? '<button class="btn btn-d" data-act="clearDemo">Clear Demo Data</button>' : ''}
+      </div></details>
     </div>
     <div class="card overflow-x-auto"><h2 class="font-bold">YTD ${year} ledger</h2>
     <p class="text-sm text-slate-500 mb-2">${activeStaff().length} active · average ${r1(avg.shifts)} shifts, ${r1(avg.hours)} h · finalized weeks only</p>
@@ -603,7 +633,10 @@ const FIREBASE_CONFIG = {
 
 const VIEW_MODE = new URLSearchParams(location.search).has('view');
 let cloud = null;
-const status = text => { $('#syncStatus').textContent = text; };
+const status = text => {
+  const el = $('#syncStatus'); el.textContent = text;
+  el.className = 'status ' + (/^(Shared|Up to date|View only)/.test(text) ? 'ok' : /^(Saving|Loading)/.test(text) ? 'busy' : /^Saved on/.test(text) ? '' : 'bad');
+};
 const viewLink = () => location.href.split(/[?#]/)[0] + '?view';
 const loadScript = src => new Promise((ok, no) => {
   const s = document.createElement('script'); s.src = src; s.onload = ok;
@@ -684,7 +717,7 @@ function adopt(remote) {
   if (!validState(next)) return status('Cloud data is invalid; nothing changed');
   const lost = meta().dirty && !hasDemo();
   if (lost) try { localStorage.setItem(STORE + '.unsent', JSON.stringify(state)); } catch (e) {}
-  state = next; ui.swap = null; save(); setMeta({ rev: remote.rev, dirty: false }); render();
+  state = next; ui.swap = null; undoStack.length = 0; save(); setMeta({ rev: remote.rev, dirty: false }); render();
   status(`Up to date ${clock()}${remote.by ? ' · last saved by ' + remote.by : ''}`);
   if (lost) alert(`${remote.by || 'Another device'} saved first, so your unsent change was not applied. The latest schedule is now loaded; please redo your change.`);
 }
@@ -698,13 +731,14 @@ function receive(remote) {
   else status('Up to date ' + clock());
 }
 function watch(user) {
+  $('#onlineBtn').textContent = user ? '👤 Account' : 'Sign in';
   unsubscribe?.(); unsubscribe = null; ready = false; waiting = null;
   if (!user) return status('Signed out: changes stay on this device');
   status('Loading shared schedule…');
   unsubscribe = cloud.data.onSnapshot(snap => {
     if (snap.metadata?.fromCache) return;      // wait for the server's answer
     ready = true; receive(snap.exists ? snap.data() : null);
-  }, e => status(e.code === 'permission-denied' ? 'Not an approved editor: see ☁ Online for your UID' : e.message));
+  }, e => status(e.code === 'permission-denied' ? 'Not an approved editor: press Sign in / Account for your UID' : e.message));
 }
 window.addEventListener('online', () => { if (meta().dirty) push(); });
 
@@ -821,7 +855,12 @@ const actions = {
   tab: v => { ui.tab = v; ui.swap = null; render(); },
   week: v => { ui.week = shiftWeek(ui.week, +v); ui.swap = null; render(); },
   today: () => { ui.week = isoWeekOf(new Date()); render(); },
-  generate: () => { if (generate(ui.week)) commit(); },
+  generate: () => {
+    if (state.weeks[ui.week]?.finalized) return;
+    if (state.weeks[ui.week]?.edited && !confirm('You changed this week by hand. Generating again replaces every slot that is not pinned (📌). Continue?')) return;
+    remember(); if (generate(ui.week)) { commit(); toast('Schedule generated. Press Undo to go back.'); }
+  },
+  undo, day: v => { ui.day = +v; render(); },
   finalize: () => {
     const w = state.weeks[ui.week], empty = cellsOf(w).filter(x => !x.sid).length;
     if (w.cells.some(day => { const i = day.map(x => x.sid).filter(Boolean); return new Set(i).size < i.length; })) return toast('Fix the double booking first.');
@@ -833,10 +872,10 @@ const actions = {
     if (!note) return toast('A reason is required to unlock.');
     const w = state.weeks[ui.week]; w.finalized = false; w.audit.push({ at: new Date().toISOString(), action: 'Unlocked', note, by: editorEmail() }); commit();
   },
-  pin: (v, el) => { const p = cellPos(el), x = state.weeks[ui.week].cells[p.d][p.s]; x.pinned = !x.pinned; commit(); },
+  pin: (v, el) => { remember(); const p = cellPos(el), x = state.weeks[ui.week].cells[p.d][p.s]; x.pinned = !x.pinned; commit(); },
   swap: (v, el) => {
     const p = cellPos(el);
-    if (!ui.swap) { ui.swap = p; render(); toast('Now tap ⇄ on the slot to swap with.'); }
+    if (!ui.swap) { ui.swap = p; render(); toast('Now tap ⇄ on the other slot (you can switch day first).'); }
     else if (ui.swap.d === p.d && ui.swap.s === p.s) { ui.swap = null; render(); }
     else swapCells(ui.swap, p);
   },
@@ -892,7 +931,7 @@ document.addEventListener('change', e => {
     return render();
   }
   if ('assign' in d) { const p = cellPos(t); return assign(p.d, p.s, t.value); }
-  if ('hours' in d) { const p = cellPos(t), x = state.weeks[ui.week].cells[p.d][p.s]; x.hours = Math.min(24, num(t.value, x.hours)); x.custom = true; return commit(); }
+  if ('hours' in d) { const p = cellPos(t), x = state.weeks[ui.week].cells[p.d][p.s]; remember(); state.weeks[ui.week].edited = true; x.hours = Math.min(24, num(t.value, x.hours)); x.custom = true; return commit(); }
   if (d.cfg) {
     if (d.cfg === 'rotation') c.rotation = t.value;
     else {
