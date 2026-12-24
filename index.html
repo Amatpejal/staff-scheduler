@@ -20,10 +20,12 @@
      rules_version = '2';
      service cloud.firestore {
        match /databases/{database}/documents {
-         match /shiftfair/view {
-           allow get: if true;   // anyone with the link can READ
-           allow write: if request.auth != null && request.auth.uid == 'YOUR_UID';
+         function isEditor() {
+           return request.auth != null && request.auth.uid in ['YOUR_UID'];
+           // add editors like this: ['YOUR_UID', 'SECOND_UID']
          }
+         match /shiftfair/view { allow get: if true;       allow write: if isEditor(); }
+         match /shiftfair/data { allow get: if isEditor(); allow write: if isEditor(); }
        }
      }
 
@@ -145,9 +147,8 @@ const ui = { tab: 'board', week: isoWeekOf(new Date()), metric: 'hours', swap: n
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify(state)); }
   catch (e) { toast('Could not save on this device. Export a JSON backup.'); }
-  queuePublish();
 }
-function commit() { save(); render(); }
+function commit() { save(); queueSync(); render(); }
 
 /* =============== 3. Fairness ledger =============== */
 const person = id => state.staff.find(p => p.id === id);
@@ -375,15 +376,16 @@ function importRows(rows, mode, atAverage) {
 }
 
 /* =============== 7. Views =============== */
-const TABS = [['board','Schedule'], ['staff','Staff & Ledger'], ['charts','Analytics']];
+const TABS = [['board','Schedule'], ['calendar','Calendar'], ['staff','Staff & Ledger'], ['charts','Analytics']];
 const COLORS = { red: 'bg-red-100 text-red-800', amber: 'bg-amber-100 text-amber-900', blue: 'bg-sky-100 text-sky-800' };
 let chart = null;
 
 function render() {
   $('#tabs').innerHTML = TABS.map(([k, l]) => `<button data-act="tab" data-v="${k}" class="px-3 py-2 text-sm font-semibold rounded-t-lg ${ui.tab === k ? 'bg-slate-50 text-teal-800' : 'text-white'}">${l}</button>`).join('');
   if (chart) { chart.destroy(); chart = null; }
-  $('#main').innerHTML = ui.tab === 'board' ? boardView() : ui.tab === 'staff' ? staffView() : chartsView();
+  $('#main').innerHTML = ui.tab === 'board' ? boardView() : ui.tab === 'calendar' ? calendarHTML(viewData()) : ui.tab === 'staff' ? staffView() : chartsView();
   if (ui.tab === 'charts') drawChart();
+  if (ui.tab === 'calendar') bindCalendar(render);
 }
 const varBadge = v => `<span class="badge ${v > 5 ? COLORS.amber : v < -5 ? COLORS.blue : 'bg-emerald-100 text-emerald-800'}">${v > 0 ? '+' : ''}${r1(v)}%</span>`;
 
@@ -444,7 +446,7 @@ function boardView() {
     </div>
     ${w?.finalized ? '<span class="badge bg-emerald-100 text-emerald-800">✓ Finalized: counted in YTD</span>' : w ? '<span class="badge bg-slate-200">Draft: not yet in YTD</span>' : ''}
   </div>${configBar()}${warns}${grid}${w ? impactView(w) : ''}
-  ${w?.audit.length ? `<details class="card"><summary class="font-semibold">Audit history</summary>${w.audit.map(a => `<p class="text-sm mt-1">${esc(new Date(a.at).toLocaleString('en-GB'))} · <b>${esc(a.action)}</b> ${esc(a.note || '')}</p>`).join('')}</details>` : ''}`;
+  ${w?.audit.length ? `<details class="card"><summary class="font-semibold">Audit history</summary>${w.audit.map(a => `<p class="text-sm mt-1">${esc(new Date(a.at).toLocaleString('en-GB'))} · <b>${esc(a.action)}</b> ${esc(a.note || '')} ${esc(a.by || '')}</p>`).join('')}</details>` : ''}`;
 }
 /* Live projection: recalculates after every manual change. */
 function impactView(w) {
@@ -590,17 +592,10 @@ function importJson() {
 
 /* =============== 10. Online view (Firebase) =============== */
 /* Paste your web app config here, e.g. { apiKey: "...", authDomain: "...", projectId: "...", appId: "..." } */
-const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyD4OTUzFz6TTIXXHPouRoEsTsGO_k0B3zc",
-  authDomain: "nurul-apps.firebaseapp.com",
-  projectId: "nurul-apps",
-  storageBucket: "nurul-apps.firebasestorage.app",
-  messagingSenderId: "360386157192",
-  appId: "1:360386157192:web:f91f3563027c7d89ab9d3d"
-};
+const FIREBASE_CONFIG = null;
 
 const VIEW_MODE = new URLSearchParams(location.search).has('view');
-let cloud = null, publishTimer = null, publishSeq = 0;
+let cloud = null;
 const status = text => { $('#syncStatus').textContent = text; };
 const viewLink = () => location.href.split(/[?#]/)[0] + '?view';
 const loadScript = src => new Promise((ok, no) => {
@@ -613,7 +608,8 @@ async function initCloud() {
   await loadScript(base + 'firestore-compat.js');
   if (!VIEW_MODE) await loadScript(base + 'auth-compat.js');
   firebase.initializeApp(FIREBASE_CONFIG);
-  cloud = { doc: firebase.firestore().collection('shiftfair').doc('view'), auth: VIEW_MODE ? null : firebase.auth() };
+  const db = firebase.firestore(), col = db.collection('shiftfair');
+  cloud = { db, doc: col.doc('view'), data: col.doc('data'), auth: VIEW_MODE ? null : firebase.auth() };
 }
 
 /* Only what staff may see: names, rosters and YTD totals. No notes or settings. */
@@ -630,33 +626,90 @@ function viewData() {
     })
   };
 }
-function queuePublish() {
-  if (VIEW_MODE || !cloud?.auth.currentUser) return;
-  clearTimeout(publishTimer);
-  status('Publishing…');
-  publishTimer = setTimeout(publishView, 1200);
+/* ---- Shared editing ----
+   shiftfair/data (editors only) holds everything; shiftfair/view (public) holds the staff view.
+   Each write is a transaction that succeeds only if nobody else saved since we last synced. */
+const SYNC = 'shiftfair.sync';
+let ready = false, pushing = false, timer = null, edits = 0, waiting = null, unsubscribe = null;
+const meta = () => { try { return JSON.parse(localStorage.getItem(SYNC)) || {}; } catch (e) { return {}; } };
+const setMeta = m => { try { localStorage.setItem(SYNC, JSON.stringify(m)); } catch (e) {} };
+const editorEmail = () => cloud?.auth?.currentUser?.email || '';
+const hasDemo = () => state.staff.some(p => p.demo);
+const clock = () => new Date().toLocaleTimeString('en-GB');
+
+function queueSync() {
+  if (VIEW_MODE) return;
+  edits++;
+  setMeta({ ...meta(), dirty: true });
+  if (!ready) { if (FIREBASE_CONFIG) status('Saved on this device only (sign in to share)'); return; }
+  clearTimeout(timer); timer = setTimeout(push, 600);
 }
-async function publishView() {
-  if (!cloud?.auth.currentUser) return toast('Sign in first.');
-  if (state.staff.some(p => p.demo)) return status('Not published: clear the demo data first');
-  const seq = ++publishSeq;
-  status('Publishing… (waits if you are offline)');
+async function push() {
+  if (!ready || pushing) return;
+  if (hasDemo()) return status('Not shared: clear the demo data first');
+  pushing = true;
+  const sent = edits, base = meta().rev || 0, rev = Date.now() + Math.random();
+  const data = JSON.stringify({ config: state.config, staff: state.staff, weeks: state.weeks });
+  const view = JSON.stringify(viewData());
+  status('Saving online… (waits for internet)');
   try {
-    await cloud.doc.set({ at: Date.now(), json: JSON.stringify(viewData()) });
-    if (seq === publishSeq) status('Online view updated ' + new Date().toLocaleTimeString('en-GB'));
+    await cloud.db.runTransaction(async tx => {
+      const snap = await tx.get(cloud.data);
+      if ((snap.exists ? snap.data().rev : 0) !== base) throw Object.assign(new Error('conflict'), { conflict: snap.data() });
+      tx.set(cloud.data, { rev, by: editorEmail(), at: Date.now(), json: data });
+      tx.set(cloud.doc, { at: Date.now(), json: view });
+    });
+    setMeta({ rev, dirty: edits !== sent });
+    status('Shared ' + clock());
   } catch (e) {
-    status(e.code === 'permission-denied' ? 'Not published: check the Firestore rules and your UID' : 'Not published: ' + e.message);
+    if (e.conflict) adopt(e.conflict);
+    else status(e.code === 'permission-denied' ? 'Not shared: your UID is not in the Firestore rules' : 'Not shared yet: ' + e.message);
+    pushing = false; return;
   }
+  pushing = false;
+  if (waiting) { const w = waiting; waiting = null; receive(w); }
+  if (meta().dirty) push();
 }
+/* Replace this device's copy with the cloud copy, keeping a backup of unsent work. */
+function adopt(remote) {
+  const next = { ...emptyState(), ...JSON.parse(remote.json) };
+  next.config = { ...defaultConfig(), ...next.config };
+  if (!validState(next)) return status('Cloud data is invalid; nothing changed');
+  const lost = meta().dirty && !hasDemo();
+  if (lost) try { localStorage.setItem(STORE + '.unsent', JSON.stringify(state)); } catch (e) {}
+  state = next; ui.swap = null; save(); setMeta({ rev: remote.rev, dirty: false }); render();
+  status(`Up to date ${clock()}${remote.by ? ' · last saved by ' + remote.by : ''}`);
+  if (lost) alert(`${remote.by || 'Another device'} saved first, so your unsent change was not applied. The latest schedule is now loaded; please redo your change.`);
+}
+function receive(remote) {
+  if (pushing) { waiting = remote; return; }
+  if (!remote) {                               // nothing in the cloud yet: this device seeds it
+    setMeta({ rev: 0, dirty: true }); return push();
+  }
+  if (remote.rev !== meta().rev) adopt(remote);
+  else if (meta().dirty) push();
+  else status('Up to date ' + clock());
+}
+function watch(user) {
+  unsubscribe?.(); unsubscribe = null; ready = false; waiting = null;
+  if (!user) return status('Signed out: changes stay on this device');
+  status('Loading shared schedule…');
+  unsubscribe = cloud.data.onSnapshot(snap => {
+    if (snap.metadata?.fromCache) return;      // wait for the server's answer
+    ready = true; receive(snap.exists ? snap.data() : null);
+  }, e => status(e.code === 'permission-denied' ? 'Not an approved editor: see ☁ Online for your UID' : e.message));
+}
+window.addEventListener('online', () => { if (meta().dirty) push(); });
+
 function onlineModal() {
   const user = cloud?.auth.currentUser;
   openModal(`<h2 class="font-bold text-lg">Online view</h2>${!cloud ? '<p>Firebase has not loaded. Check your internet and the config, then reload.</p>' : user ? `
-    <p class="text-sm">Signed in as ${esc(user.email)}. Changes publish automatically.</p>
+    <p class="text-sm">Signed in as ${esc(user.email)}. Approved editors share one schedule.</p>
     <p class="text-sm break-all">Your UID: <b>${esc(user.uid)}</b></p>
     <p class="text-sm break-all">Staff link: ${esc(viewLink())}</p>
     <div class="flex flex-wrap gap-2"><button class="btn btn-p" data-act="shareLink">📤 Share to apps</button><button class="btn" data-act="copyLink">Copy staff link</button>
-    <button class="btn" data-act="publishNow">Publish now</button><button class="btn btn-d" data-act="signOut">Sign out</button></div>` : `
-    <p class="text-sm">Sign in to publish changes to your staff. Use Chrome or Safari, not the browser inside another app.</p>
+    <button class="btn" data-act="publishNow">Save online now</button><button class="btn btn-d" data-act="signOut">Sign out</button></div>` : `
+    <p class="text-sm">Editors sign in here to share the schedule. Use Chrome or Safari, not the browser inside another app.</p>
     <button class="btn btn-p" data-act="signIn">Sign in with Google</button>`}
     <button class="btn" data-act="close">Close</button>`);
 }
@@ -693,20 +746,17 @@ async function shareLink() {
     <button class="btn" data-act="copyLink">Copy link</button><button class="btn" data-act="close">Close</button></div>`);
 }
 
-/* Staff page: read-only weekly calendar, refreshes by itself. */
-function startViewer() {
-  const ME = 'shiftfair.me';
-  let data = null, updated = 0, week = null, who = '';
-  try { who = localStorage.getItem(ME) || ''; } catch (e) {}
-  $('#tabs').innerHTML = '';
-  const message = t => { $('#main').innerHTML = `<div class="card">${esc(t)}</div>`; };
-  const draw = () => {
-    status('View only · updated ' + new Date(updated).toLocaleString('en-GB'));
-    const now = isoWeekOf(new Date()), weeks = data.weeks.filter(w => w.key >= now);
-    if (!weeks.length) return message('No upcoming roster yet.');
-    if (!data.names.includes(who)) who = '';
-    const i = Math.max(0, weeks.findIndex(w => w.key === week)), w = weeks[i];
-    week = w.key;
+/* Weekly calendar, used by the staff page and the editors' Calendar tab. */
+const ME = 'shiftfair.me';
+const cal = { week: null, who: '' };
+try { cal.who = localStorage.getItem(ME) || ''; } catch (e) {}
+const upcoming = data => data.weeks.filter(w => w.key >= isoWeekOf(new Date()));
+function calendarHTML(data) {
+  const now = isoWeekOf(new Date()), weeks = upcoming(data);
+  if (!weeks.length) return '<div class="card">No upcoming roster yet.</div>';
+  const who = data.names.includes(cal.who) ? cal.who : '';
+  const i = Math.max(0, weeks.findIndex(w => w.key === cal.week)), w = weeks[i];
+  cal.week = w.key;
     const today = new Date(), todayDay = now === w.key ? (today.getDay() || 7) : 0;
     const mine = w.days.filter(d => d.cells.some(c => c[0] === who));
     const hours = w.days.flatMap(d => d.cells).filter(c => c[0] === who).reduce((n, c) => n + c[1], 0);
@@ -715,22 +765,37 @@ function startViewer() {
     const columns = w.days.map(d => `<div class="day ${d.day === todayDay ? 'today' : ''}">
       <div class="head"><b>${DAY[d.day - 1]}</b><span>${fmtDate(w.key, d.day)}</span></div>
       ${d.cells.map(c => `<div class="chip ${who && c[0] === who ? 'me' : who ? 'other' : ''} ${c[0] === 'Unfilled' ? 'open' : ''}">${esc(c[0])}<small>${esc(c[1])} h</small></div>`).join('')}</div>`).join('');
-    $('#main').innerHTML = `<label class="block font-semibold">Your name<select id="who" class="w-full mt-1"><option value="">Everyone</option>${data.names.map(n => `<option ${n === who ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    return `<label class="block font-semibold">Your name<select id="who" class="w-full mt-1"><option value="">Everyone</option>${data.names.map(n => `<option ${n === who ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <div class="weekbar"><button class="btn" data-week="${i - 1}" ${i ? '' : 'disabled'} aria-label="Previous week">‹</button>
         <div><b>${fmtDate(w.key, w.days[0].day)} – ${fmtDate(w.key, w.days[w.days.length - 1].day)}</b><br><small>${esc(w.key)} · ${w.final ? 'Final' : 'Draft, may change'}</small></div>
         <button class="btn" data-week="${i + 1}" ${i < weeks.length - 1 ? '' : 'disabled'} aria-label="Next week">›</button></div>
       <p class="card font-semibold">${esc(summary)}</p>
       <div class="cal" style="grid-template-columns:repeat(${w.days.length},minmax(0,1fr))">${columns}</div>
       <details class="card"><summary class="font-semibold">YTD ${esc(data.year)}</summary><table><tr><th>Staff</th><th>Shifts</th><th>Hours</th></tr>${data.ytd.filter(r => !who || r[0] === who).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table></details>`;
-    $('#main').querySelectorAll('[data-week]').forEach(b => b.onclick = () => { week = weeks[+b.dataset.week].key; draw(); });
-    $('#who').onchange = e => { who = e.target.value; try { localStorage.setItem(ME, who); } catch (x) {} draw(); };
+}
+function bindCalendar(redraw) {
+  const data = VIEW_MODE ? null : viewData();
+  $('#main').querySelectorAll('[data-week]').forEach(b => b.onclick = () => {
+    cal.week = upcoming(data || cal.data)[+b.dataset.week].key; redraw(); });
+  const pick = $('#who');
+  if (pick) pick.onchange = e => { cal.who = e.target.value; try { localStorage.setItem(ME, cal.who); } catch (x) {} redraw(); };
+}
+
+/* Staff page: read only, refreshes by itself. */
+function startViewer() {
+  let updated = 0;
+  $('#tabs').innerHTML = '';
+  const message = t => { $('#main').innerHTML = `<div class="card">${esc(t)}</div>`; };
+  const draw = () => {
+    status('View only · updated ' + new Date(updated).toLocaleString('en-GB'));
+    $('#main').innerHTML = calendarHTML(cal.data); bindCalendar(draw);
   };
   status('View only');
   if (!FIREBASE_CONFIG) return message('Online view is not set up yet.');
   message('Loading…');
   initCloud().then(() => cloud.doc.onSnapshot(snap => {
     if (!snap.exists) return message('Nothing published yet.');
-    data = JSON.parse(snap.data().json); updated = snap.data().at; draw();
+    cal.data = JSON.parse(snap.data().json); updated = snap.data().at; draw();
   }, () => message('Could not load the roster. Ask your scheduler.'))).catch(e => message(e.message));
 }
 async function startScheduler() {
@@ -739,7 +804,7 @@ async function startScheduler() {
   $('#onlineBtn').classList.remove('hidden');
   try {
     await initCloud();
-    cloud.auth.onAuthStateChanged(user => user ? queuePublish() : status('Signed out: changes are not published'));
+    cloud.auth.onAuthStateChanged(watch);
   } catch (e) { status(e.message); }
 }
 
@@ -754,12 +819,12 @@ const actions = {
     const w = state.weeks[ui.week], empty = cellsOf(w).filter(x => !x.sid).length;
     if (w.cells.some(day => { const i = day.map(x => x.sid).filter(Boolean); return new Set(i).size < i.length; })) return toast('Fix the double booking first.');
     if (!confirm(`Finalize ${ui.week}${empty ? ` with ${empty} unfilled slot(s)` : ''}? Its shifts will count toward YTD.`)) return;
-    w.finalized = true; w.audit.push({ at: new Date().toISOString(), action: 'Finalized' }); commit();
+    w.finalized = true; w.audit.push({ at: new Date().toISOString(), action: 'Finalized', by: editorEmail() }); commit();
   },
   unlock: () => {
     const note = (prompt('Reason for unlocking (saved in the audit history):') || '').trim();
     if (!note) return toast('A reason is required to unlock.');
-    const w = state.weeks[ui.week]; w.finalized = false; w.audit.push({ at: new Date().toISOString(), action: 'Unlocked', note }); commit();
+    const w = state.weeks[ui.week]; w.finalized = false; w.audit.push({ at: new Date().toISOString(), action: 'Unlocked', note, by: editorEmail() }); commit();
   },
   pin: (v, el) => { const p = cellPos(el), x = state.weeks[ui.week].cells[p.d][p.s]; x.pinned = !x.pinned; commit(); },
   swap: (v, el) => {
@@ -804,7 +869,7 @@ const actions = {
     commit();
   },
   metric: v => { ui.metric = v; render(); },
-  csvWeek: weekCsv, online: onlineModal, signIn, signOut, publishNow: publishView, copyLink, shareLink, csvYtd: ytdCsv, importJson,
+  csvWeek: weekCsv, online: onlineModal, signIn, signOut, publishNow: () => { if (!ready) return toast('Not connected as an editor.'); queueSync(); }, copyLink, shareLink, csvYtd: ytdCsv, importJson,
   exportJson: () => download(`shiftfair-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(state, null, 2), 'application/json')
 };
 document.addEventListener('click', e => {
