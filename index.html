@@ -53,6 +53,7 @@
   .day.today{border:2px solid #0f766e}
   .head{text-align:center;font-size:.8rem;margin-bottom:4px}.head span{display:block;color:#64748b;font-size:.7rem}
   .chip{background:#f1f5f9;border-radius:.35rem;padding:5px 2px;margin-top:4px;text-align:center;font-size:.75rem;line-height:1.2;overflow-wrap:anywhere}
+  .period{text-align:center;font-size:.65rem;font-weight:700;color:#0f766e;margin-top:6px}
   .chip small{display:block;color:#64748b}
   .chip.other{opacity:.45}
   .chip.me{background:#0f766e;color:#fff;font-weight:700}.chip.me small{color:#ccfbf1}
@@ -61,6 +62,8 @@
   .status.ok{background:#dcfce7;color:#166534}.status.busy{background:#fef3c7;color:#92400e}.status.bad{background:#fee2e2;color:#991b1b}
   .more{position:relative}.more summary{list-style:none;display:inline-block}
   .more>div{position:absolute;right:0;z-index:20;margin-top:4px;display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid #cbd5e1;border-radius:.5rem;padding:6px;white-space:nowrap}
+  .week select{width:100%;min-width:6.5rem}.week td{padding:3px}.week td.empty{background:#fef2f2}
+  .stick{position:sticky;left:0;background:#fff;z-index:1}
   .daytabs{display:none;gap:4px}.daytabs .btn{flex:1;padding:.5rem 0}
   .daycol{padding:.5rem}
   @media (max-width:767px){.daytabs{display:flex}.daycol:not(.on){display:none}
@@ -208,13 +211,21 @@ const workedIn = key => new Set(cellsOf(state.weeks[key]).map(c => c.sid).filter
 /* =============== 4. Scheduler =============== */
 const slotHours = i => state.config.slotHours[i] ?? state.config.hours;
 
+/* AM / PM: the first amCount() slots of a day are AM, the rest PM. */
+const amCount = () => state.config.am ?? Math.ceil(state.config.slots / 2);
+const periodOf = s => s < amCount() ? 'AM' : 'PM';
+const cellPeriod = (w, d, s) => w.cells[d][s].p || periodOf(s);
+const slotName = (w, d, s) => { const p = cellPeriod(w, d, s); return `${p} ${w.cells[d].slice(0, s + 1).filter((_, i) => cellPeriod(w, d, i) === p).length}`; };
+
 /* Build an empty grid from current settings, keeping pinned and hand-edited hours. */
 function buildGrid(old) {
   const c = state.config, days = [...c.days].sort();
   return { days, finalized: false, audit: old ? old.audit : [],
     cells: days.map(d => Array.from({ length: c.slots }, (_, s) => {
-      const prev = old && old.cells[old.days.indexOf(d)]?.[s];
-      const cell = { sid: null, pinned: false, custom: !!prev?.custom, hours: prev?.custom ? prev.hours : slotHours(s) };
+      const od = old ? old.days.indexOf(d) : -1;       // match by period, so AM stays AM
+      const nth = periodOf(s) === 'AM' ? s : s - amCount();
+      const prev = od < 0 ? undefined : old.cells[od].filter((_, i) => cellPeriod(old, od, i) === periodOf(s))[nth];
+      const cell = { p: periodOf(s), sid: null, pinned: false, custom: !!prev?.custom, hours: prev?.custom ? prev.hours : slotHours(s) };
       if (prev?.pinned && person(prev.sid)?.active) { cell.sid = prev.sid; cell.pinned = true; }
       return cell;
     })) };
@@ -262,6 +273,10 @@ function generate(key) {
   // Stage 2: placement (most remaining quota first, so nobody gets stranded)
   const placed = {};
   for (const p of staff) placed[p.id] = load[p.id] - quota[p.id] * (avgH + H) / 2;
+  const bias = {};                                   // AM minus PM so far
+  for (const [k, w] of Object.entries(state.weeks)) if (w.finalized && k !== key && yearOf(k) === yearOf(key))
+    w.cells.forEach((day, d) => day.forEach((x, i) => { if (x.sid) bias[x.sid] = (bias[x.sid] || 0) + (cellPeriod(w, d, i) === 'AM' ? 1 : -1); }));
+  for (const x of week.cells.flat()) if (x.sid) bias[x.sid] = (bias[x.sid] || 0) + (x.p === 'AM' ? 1 : -1);
   week.days.forEach((_, d) => {
     const todo = week.cells[d].filter(x => !x.sid);
     const pool = staff.filter(p => !onDay[d].has(p.id))
@@ -269,7 +284,12 @@ function generate(key) {
         (placed[b.id] + (last.has(b.id) ? c.cooldown * H : 0)) || a.name.localeCompare(b.name));
     const chosen = pool.slice(0, todo.length).sort((a, b) => placed[a.id] - placed[b.id]);
     todo.sort((a, b) => b.hours - a.hours);          // longest slot to the lightest load
+    if (todo.every(x => x.hours === todo[0].hours)) {   // equal hours: whoever had fewer AMs gets AM
+      chosen.sort((a, b) => (bias[a.id] || 0) - (bias[b.id] || 0));
+      todo.sort((a, b) => a.p.localeCompare(b.p));
+    }
     chosen.forEach((p, i) => {
+      bias[p.id] = (bias[p.id] || 0) + (todo[i].p === 'AM' ? 1 : -1);
       todo[i].sid = p.id; onDay[d].add(p.id); quota[p.id]--; placed[p.id] += (todo[i].hours + H) / 2;
     });
   });
@@ -306,7 +326,7 @@ function warnings(key) {
     if (over.length) add('amber', `Over target: ${over.map(id => `${person(id)?.name} (${count[id]})`).join(', ')}.`);
     const inactive = Object.keys(count).filter(id => !person(id)?.active);
     if (inactive.length) add('red', `Inactive staff still assigned: ${inactive.map(id => person(id)?.name || '?').join(', ')}.`);
-    if (w.days.join() !== [...c.days].sort().join() || perDay !== c.slots)
+    if (w.days.join() !== [...c.days].sort().join() || perDay !== c.slots || w.cells[0].some((_, i) => cellPeriod(w, 0, i) !== periodOf(i)))
       add('amber', 'Days or slots changed in settings. Press Generate to rebuild this week.');
   }
   return out;
@@ -327,8 +347,9 @@ function undo() {
   ui.swap = null; commit(); toast('Undone.');
 }
 function assign(d, s, sid) {
-  const w = state.weeks[ui.week]; if (!w || w.finalized) return;
-  remember(); w.edited = true;
+  if (state.weeks[ui.week]?.finalized) return;
+  remember();
+  const w = state.weeks[ui.week] || (state.weeks[ui.week] = buildGrid()); w.edited = true;
   const cell = w.cells[d][s], other = w.cells[d].findIndex((x, i) => i !== s && sid && x.sid === sid);
   if (other >= 0) { w.cells[d][other].sid = cell.sid; w.cells[d][other].pinned = false; toast('Already on that day: swapped the two slots.'); }
   cell.sid = sid || null; if (!sid) cell.pinned = false;
@@ -425,9 +446,9 @@ function weekNav() {
 function configBar() {
   const c = state.config;
   const field = (key, label, val, step = 1) => `<label class="text-xs font-semibold">${label}<input class="block w-full mt-1" type="number" min="0" step="${step}" data-cfg="${key}" value="${val}"></label>`;
-  return `<details class="card" ${ui.cfgOpen ? 'open' : ''} id="cfg"><summary class="font-semibold cursor-pointer">Parameters · ${c.slots}/day · ${c.hours}h · target ${c.target}/week</summary>
+  return `<details class="card" ${ui.cfgOpen ? 'open' : ''} id="cfg"><summary class="font-semibold cursor-pointer">Parameters · ${amCount()} AM + ${c.slots - amCount()} PM · ${c.hours}h · target ${c.target}/week</summary>
   <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mt-3">
-    ${field('slots','Slots per day', c.slots)}${field('hours','Hours per shift', c.hours, .5)}${field('target','Target shifts/week', c.target)}
+    ${field('am','AM staff per day', amCount())}${field('pm','PM staff per day', c.slots - amCount())}${field('hours','Hours per shift', c.hours, .5)}${field('target','Target shifts/week', c.target)}
     ${field('cooldown','Cooldown weight (shifts)', c.cooldown, .5)}
     <label class="text-xs font-semibold">Rotation rule<select class="block w-full mt-1" data-cfg="rotation">
       <option value="soft" ${c.rotation === 'soft' ? 'selected' : ''}>Soft (penalty)</option>
@@ -435,8 +456,8 @@ function configBar() {
   </div>
   <div class="mt-3 text-xs font-semibold">Working days</div>
   <div class="flex flex-wrap gap-3 mt-1">${DAY.map((d, i) => `<label class="text-sm"><input type="checkbox" data-day="${i + 1}" ${c.days.includes(i + 1) ? 'checked' : ''}> ${d}</label>`).join('')}</div>
-  <div class="mt-3 text-xs font-semibold">Hours per slot (blank = default ${c.hours})</div>
-  <div class="flex flex-wrap gap-2 mt-1">${Array.from({ length: c.slots }, (_, i) => `<label class="text-xs">Slot ${i + 1}<input class="block w-20" type="number" min="0" step=".5" data-slot="${i}" value="${c.slotHours[i] ?? ''}"></label>`).join('')}</div>
+  <div class="mt-3 text-xs font-semibold">Hours per slot, AM first (blank = default ${c.hours})</div>
+  <div class="flex flex-wrap gap-2 mt-1">${Array.from({ length: c.slots }, (_, i) => `<label class="text-xs">${periodOf(i)} ${i < amCount() ? i + 1 : i - amCount() + 1}<input class="block w-20" type="number" min="0" step=".5" data-slot="${i}" value="${c.slotHours[i] ?? ''}"></label>`).join('')}</div>
   </details>`;
 }
 function cellView(w, d, s) {
@@ -446,21 +467,32 @@ function cellView(w, d, s) {
     .map(p => `<option value="${p.id}" ${p.id === x.sid ? 'selected' : ''}>${esc(p.name)}${p.id !== x.sid && used.has(p.id) ? ' (swap)' : ''}</option>`).join('');
   const picked = ui.swap && ui.swap.d === d && ui.swap.s === s;
   return `<div class="cell border border-slate-200 rounded-lg p-2 ${x.sid ? '' : 'empty'} ${picked ? 'sel' : ''}" data-d="${d}" data-s="${s}" draggable="${!lock}">
-    <div class="flex justify-between text-xs text-slate-500"><span>Slot ${s + 1}</span>${x.sid ? '' : '<b class="text-red-700">Unfilled</b>'}</div>
-    <select class="w-full my-1" data-assign ${lock ? 'disabled' : ''} aria-label="Staff for slot ${s + 1}"><option value="">— empty —</option>${opts}</select>
+    <div class="flex justify-between text-xs text-slate-500"><span>${slotName(w, d, s)}</span>${x.sid ? '' : '<b class="text-red-700">Unfilled</b>'}</div>
+    <select class="w-full my-1" data-assign ${lock ? 'disabled' : ''} aria-label="Staff for ${slotName(w, d, s)}"><option value="">— empty —</option>${opts}</select>
     <div class="flex items-center gap-1">
       <input type="number" min="0" step=".5" class="w-16 text-sm" data-hours value="${x.hours}" ${lock ? 'disabled' : ''} aria-label="Hours"><span class="text-xs">h</span>
       <button class="btn ml-auto ${x.pinned ? 'btn-p' : ''}" data-act="pin" ${lock || !x.sid ? 'disabled' : ''} title="Pin">${x.pinned ? '🔒' : '📌'}</button>
       <button class="btn" data-act="swap" ${lock ? 'disabled' : ''} title="Tap two slots to swap">⇄</button>
     </div></div>`;
 }
+function weekTable(w) {
+  const head = w.days.map(day => `<th>${DAY[day - 1]}<br><span class="font-normal text-slate-500">${fmtDate(ui.week, day)}</span></th>`).join('');
+  const body = w.cells[0].map((_, s) => `<tr><th class="stick">${slotName(w, 0, s)}</th>${w.days.map((_, d) => {
+    const x = w.cells[d][s], used = new Set(w.cells[d].map(c => c.sid));
+    const opts = state.staff.filter(p => p.active || p.id === x.sid)
+      .map(p => `<option value="${p.id}" ${p.id === x.sid ? 'selected' : ''}>${esc(p.name)}${p.id !== x.sid && used.has(p.id) ? ' (swap)' : ''}</option>`).join('');
+    return `<td class="cell ${x.sid ? '' : 'empty'}" data-d="${d}" data-s="${s}"><select data-assign ${w.finalized ? 'disabled' : ''} aria-label="${DAY[w.days[d] - 1]} ${slotName(w, d, s)}"><option value="">—</option>${opts}</select></td>`;
+  }).join('')}</tr>`).join('');
+  return `<div class="card overflow-x-auto !p-2"><table class="week"><tr><th class="stick">Slot</th>${head}</tr>${body}</table></div>`;
+}
 function boardView() {
   const w = state.weeks[ui.week];
   const warns = warnings(ui.week).map(x => `<div class="rounded-lg px-3 py-2 text-sm ${COLORS[x.level]}">${esc(x.text)}</div>`).join('');
   const todayIndex = w && ui.week === isoWeekOf(new Date()) ? w.days.indexOf(new Date().getDay() || 7) : -1;
   if (w && (ui.dayWeek !== ui.week || !(ui.day < w.days.length))) { ui.day = Math.max(0, todayIndex); ui.dayWeek = ui.week; }
-  const dayTabs = !w ? '' : `<div class="daytabs">${w.days.map((day, d) => `<button class="btn ${d === ui.day ? 'btn-p' : ''}" data-act="day" data-v="${d}">${DAY[day - 1]}${w.cells[d].some(x => !x.sid) ? ' ⚠️' : ''}</button>`).join('')}</div>`;
-  const grid = !w ? `<div class="card text-center text-slate-500">No roster for ${ui.week} yet. Press <b>Generate Fair Schedule</b>.</div>` :
+  const layout = ui.layout || 'table';
+  const dayTabs = !w || layout === 'table' ? '' : `<div class="daytabs">${w.days.map((day, d) => `<button class="btn ${d === ui.day ? 'btn-p' : ''}" data-act="day" data-v="${d}">${DAY[day - 1]}${w.cells[d].some(x => !x.sid) ? ' ⚠️' : ''}</button>`).join('')}</div>`;
+  const grid = layout === 'table' ? weekTable(w || buildGrid()) : !w ? `<div class="card text-center text-slate-500">No roster for ${ui.week} yet. Press <b>Generate Fair Schedule</b>.</div>` :
     `<div class="grid gap-3 md:grid-cols-3 lg:grid-cols-5">${w.days.map((day, d) => `<div class="card space-y-2 daycol ${d === ui.day ? 'on' : ''}">
       <h3 class="font-bold">${DAY[day - 1]} <span class="font-normal text-slate-500 text-sm">${fmtDate(ui.week, day)}</span></h3>
       ${w.cells[d].map((_, s) => cellView(w, d, s)).join('')}</div>`).join('')}</div>`;
@@ -468,12 +500,14 @@ function boardView() {
     <div class="flex flex-wrap gap-2">
       <button class="btn btn-p" data-act="generate" ${w?.finalized ? 'disabled' : ''}>Generate Fair Schedule</button>
       ${w?.finalized ? '<button class="btn" data-act="unlock">Unlock to edit</button>' : `<button class="btn" data-act="finalize" ${w ? '' : 'disabled'}>Mark Week Finalized</button>`}
+      <button class="btn" data-act="fillEmpty" ${w?.finalized ? 'disabled' : ''}>Fill empty only</button>
       <button class="btn" data-act="shareLink">📤 Share</button>
       <button class="btn" data-act="undo" ${canUndo() ? '' : 'disabled'}>↶ Undo</button>
       <details class="more"><summary class="btn">More</summary><div><button class="btn" data-act="csvWeek" ${w ? '' : 'disabled'}>Download roster CSV</button></div></details>
     </div>
     ${w?.finalized ? '<span class="badge bg-emerald-100 text-emerald-800">✓ Finalized: counted in YTD</span>' : w ? '<span class="badge bg-slate-200">Draft: not yet in YTD</span>' : ''}
-  </div>${configBar()}${warns}${dayTabs}${grid}${w ? impactView(w) : ''}
+    <p class="text-sm text-slate-500">Pick staff in the table yourself, or use auto-generate.</p>
+  </div><div class="flex gap-2">${[['table','Table'], ['cards','Cards']].map(([k, l]) => `<button class="btn ${layout === k ? 'btn-p' : ''}" data-act="layout" data-v="${k}">${l}</button>`).join('')}</div>${configBar()}${warns}${dayTabs}${grid}${w ? impactView(w) : ''}
   ${w?.audit.length ? `<details class="card"><summary class="font-semibold">Audit history</summary>${w.audit.map(a => `<p class="text-sm mt-1">${esc(new Date(a.at).toLocaleString('en-GB'))} · <b>${esc(a.action)}</b> ${esc(a.note || '')} ${esc(a.by || '')}</p>`).join('')}</details>` : ''}`;
 }
 /* Live projection: recalculates after every manual change. */
@@ -507,6 +541,8 @@ function staffView() {
         <button class="btn" data-act="csvYtd">Download YTD CSV</button><button class="btn" data-act="exportJson">Backup JSON</button>
         <button class="btn" data-act="importJson">Restore JSON</button>
         ${state.staff.some(p => p.demo) ? '<button class="btn btn-d" data-act="clearDemo">Clear Demo Data</button>' : ''}
+        <button class="btn btn-d" data-act="resetRecords">Clear records (keep names)</button>
+        <button class="btn btn-d" data-act="resetAll">Erase everything</button>
       </div></details>
     </div>
     <div class="card overflow-x-auto"><h2 class="font-bold">YTD ${year} ledger</h2>
@@ -517,8 +553,29 @@ const pieData = () => {
   const t = ytd(yearOf(ui.week));
   return state.staff.filter(p => t[p.id][ui.metric] > 0).map(p => ({ name: p.name, v: t[p.id][ui.metric] }));
 };
+/* Counts per staff by AM/PM and by weekday, from roster entries (starting balances have no breakdown). */
+function statsTable() {
+  const scope = ui.scope || 'week', year = yearOf(ui.week);
+  const weeks = Object.entries(state.weeks).filter(([k, w]) => scope === 'week' ? k === ui.week : w.finalized && yearOf(k) === year);
+  const days = [...new Set([...state.config.days, ...weeks.flatMap(([, w]) => w.days)])].sort();
+  const cols = ['AM', 'PM', ...days], by = {};
+  for (const [, w] of weeks) w.cells.forEach((day, d) => day.forEach((x, i) => {
+    if (!x.sid) return;
+    const r = by[x.sid] = by[x.sid] || {};
+    for (const key of [cellPeriod(w, d, i), w.days[d], 'total']) r[key] = (r[key] || 0) + 1;
+  }));
+  const list = state.staff.filter(p => p.active || by[p.id]).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const sum = key => list.reduce((n, p) => n + (by[p.id]?.[key] || 0), 0);
+  return `<div class="card overflow-x-auto"><h2 class="font-bold">Shifts by AM/PM and day</h2>
+    <div class="flex gap-2 my-2">${[['week', 'Week ' + ui.week], ['year', 'YTD ' + year]].map(([k, l]) => `<button class="btn ${scope === k ? 'btn-p' : ''}" data-act="scope" data-v="${k}">${l}</button>`).join('')}</div>
+    <p class="text-sm text-slate-500">${scope === 'week' ? 'Includes a draft week.' : 'Finalized weeks only. Starting balances are not included.'}</p>
+    <table class="stats"><tr><th class="stick">Staff</th>${cols.map(c => `<th>${DAY[c - 1] || c}</th>`).join('')}<th>Total</th></tr>
+    ${list.map(p => `<tr><td class="stick">${esc(p.name)}</td>${cols.map(c => `<td>${by[p.id]?.[c] || 0}</td>`).join('')}<td><b>${by[p.id]?.total || 0}</b></td></tr>`).join('')}
+    <tr><th class="stick">Total</th>${cols.map(c => `<th>${sum(c)}</th>`).join('')}<th>${sum('total')}</th></tr></table></div>`;
+}
 function chartsView() {
-  return `<div class="card space-y-3">${weekNav()}
+  return `<div class="card space-y-3">${weekNav()}</div>${statsTable()}
+    <div class="card space-y-3">
     <div class="flex gap-2"><button class="btn ${ui.metric === 'hours' ? 'btn-p' : ''}" data-act="metric" data-v="hours">By Hours</button>
     <button class="btn ${ui.metric === 'shifts' ? 'btn-p' : ''}" data-act="metric" data-v="shifts">By Shifts</button></div>
     <h2 class="font-bold">YTD ${yearOf(ui.week)} share by ${ui.metric}</h2>
@@ -596,8 +653,8 @@ const csv = rows => '\uFEFF' + rows.map(r => r.map(v => {
   return `"${s.replace(/"/g, '""')}"`;
 }).join(',')).join('\r\n');
 function weekCsv() {
-  const w = state.weeks[ui.week], rows = [['Week','Day','Date','Slot','Staff','Hours','Pinned','Status']];
-  w.cells.forEach((day, d) => day.forEach((x, s) => rows.push([ui.week, DAY[w.days[d] - 1], `${fmtDate(ui.week, w.days[d])}`, s + 1,
+  const w = state.weeks[ui.week], rows = [['Week','Day','Date','Period','Slot','Staff','Hours','Pinned','Status']];
+  w.cells.forEach((day, d) => day.forEach((x, s) => rows.push([ui.week, DAY[w.days[d] - 1], `${fmtDate(ui.week, w.days[d])}`, cellPeriod(w, d, s), slotName(w, d, s),
     person(x.sid)?.name || 'UNFILLED', x.hours, x.pinned ? 'yes' : 'no', w.finalized ? 'Finalized' : 'Draft'])));
   download(`roster-${ui.week}.csv`, csv(rows), 'text/csv');
 }
@@ -606,6 +663,17 @@ function ytdCsv() {
   download(`ytd-${year}.csv`, csv([['Staff','Active','YTD Shifts','YTD Hours','Hours vs team avg %','Weeks since last shift'],
     ...state.staff.map(p => [p.name, p.active ? 'yes' : 'no', r1(t[p.id].shifts), r1(t[p.id].hours),
       p.active ? r1(variance(t[p.id].hours, avg.hours)) : '', weeksSince(p.id, ui.week) ?? ''])]), 'text/csv');
+}
+/* Downloads a backup first. When signed in, the change also reaches other editors and staff. */
+function clearData(everything) {
+  const what = everything ? 'ALL staff, schedules and YTD records' : 'all schedules and YTD records (staff names are kept)';
+  if (!confirm(`Erase ${what}? If you are signed in, this clears the shared copy too. A backup file will be downloaded first.`)) return;
+  actions.exportJson();
+  state.weeks = {};
+  if (everything) state.staff = [];
+  else for (const p of state.staff) { p.base = {}; p.log = []; p.demo = false; }
+  undoStack.length = 0; ui.swap = null; commit();
+  toast(everything ? 'Everything erased.' : 'Records cleared. Staff names kept.');
 }
 function importJson() {
   const input = document.createElement('input'); input.type = 'file'; input.accept = '.json,application/json';
@@ -662,7 +730,7 @@ function viewData() {
     weeks: Object.keys(state.weeks).filter(k => k >= now).sort().map(k => {
       const w = state.weeks[k];
       return { key: k, final: w.finalized, days: w.days.map((day, d) => ({ day,
-        cells: w.cells[d].map(x => [person(x.sid)?.name || 'Unfilled', x.hours]) })) };
+        cells: w.cells[d].map((x, i) => [person(x.sid)?.name || 'Unfilled', x.hours, cellPeriod(w, d, i)]) })) };
     })
   };
 }
@@ -805,7 +873,7 @@ function calendarHTML(data) {
       : mine.length ? `You work ${mine.map(d => DAY[d.day - 1]).join(', ')} · ${r1(hours)} h` : 'You have no shifts this week.';
     const columns = w.days.map(d => `<div class="day ${d.day === todayDay ? 'today' : ''}">
       <div class="head"><b>${DAY[d.day - 1]}</b><span>${fmtDate(w.key, d.day)}</span></div>
-      ${d.cells.map(c => `<div class="chip ${who && c[0] === who ? 'me' : who ? 'other' : ''} ${c[0] === 'Unfilled' ? 'open' : ''}">${esc(c[0])}<small>${esc(c[1])} h</small></div>`).join('')}</div>`).join('');
+      ${d.cells.map((c, i) => `${c[2] && c[2] !== d.cells[i - 1]?.[2] ? `<div class="period">${esc(c[2])}</div>` : ''}<div class="chip ${who && c[0] === who ? 'me' : who ? 'other' : ''} ${c[0] === 'Unfilled' ? 'open' : ''}">${esc(c[0])}<small>${esc(c[1])} h</small></div>`).join('')}</div>`).join('');
     return `<label class="block font-semibold">Your name<select id="who" class="w-full mt-1"><option value="">Everyone</option>${data.names.map(n => `<option ${n === who ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <div class="weekbar"><button class="btn" data-week="${i - 1}" ${i ? '' : 'disabled'} aria-label="Previous week">‹</button>
         <div><b>${fmtDate(w.key, w.days[0].day)} – ${fmtDate(w.key, w.days[w.days.length - 1].day)}</b><br><small>${esc(w.key)} · ${w.final ? 'Final' : 'Draft, may change'}</small></div>
@@ -861,11 +929,27 @@ const actions = {
     remember(); if (generate(ui.week)) { commit(); toast('Schedule generated. Press Undo to go back.'); }
   },
   undo, day: v => { ui.day = +v; render(); },
+  layout: v => { ui.layout = v; ui.swap = null; render(); },
+  scope: v => { ui.scope = v; render(); },
+  fillEmpty: () => {                      // auto-fill only the blanks; hand picks are kept
+    const old = state.weeks[ui.week]; if (old?.finalized) return;
+    remember();
+    const pins = new Map();
+    for (const x of cellsOf(old)) if (x.sid) { pins.set(x, x.pinned); x.pinned = true; }
+    generate(ui.week);
+    const w = state.weeks[ui.week];
+    for (const [x, was] of pins) {
+      x.pinned = was;
+      old.cells.forEach((day, d) => { const i = day.indexOf(x), nd = w.days.indexOf(old.days[d]);
+        if (i >= 0 && nd >= 0) w.cells[nd].forEach(n => { if (n.sid === x.sid) n.pinned = was; }); });
+    }
+    w.edited = !!old?.edited; commit(); toast('Empty slots filled.');
+  },
   finalize: () => {
     const w = state.weeks[ui.week], empty = cellsOf(w).filter(x => !x.sid).length;
     if (w.cells.some(day => { const i = day.map(x => x.sid).filter(Boolean); return new Set(i).size < i.length; })) return toast('Fix the double booking first.');
     if (!confirm(`Finalize ${ui.week}${empty ? ` with ${empty} unfilled slot(s)` : ''}? Its shifts will count toward YTD.`)) return;
-    w.finalized = true; w.audit.push({ at: new Date().toISOString(), action: 'Finalized', by: editorEmail() }); commit();
+    w.cells.forEach(day => day.forEach((x, i) => { x.p = x.p || periodOf(i); })); w.finalized = true; w.audit.push({ at: new Date().toISOString(), action: 'Finalized', by: editorEmail() }); commit();
   },
   unlock: () => {
     const note = (prompt('Reason for unlocking (saved in the audit history):') || '').trim();
@@ -904,6 +988,8 @@ const actions = {
     if (used) { p.active = false; commit(); return toast(`${p.name} has roster history, so was deactivated instead.`); }
     if (confirm(`Permanently remove ${p.name}?`)) { state.staff = state.staff.filter(x => x !== p); commit(); }
   },
+  resetRecords: () => clearData(false),
+  resetAll: () => clearData(true),
   clearDemo: () => {
     if (!confirm('Remove the demo staff and any roster slots they hold?')) return;
     const demo = new Set(state.staff.filter(p => p.demo).map(p => p.id));
@@ -933,10 +1019,14 @@ document.addEventListener('change', e => {
   if ('assign' in d) { const p = cellPos(t); return assign(p.d, p.s, t.value); }
   if ('hours' in d) { const p = cellPos(t), x = state.weeks[ui.week].cells[p.d][p.s]; remember(); state.weeks[ui.week].edited = true; x.hours = Math.min(24, num(t.value, x.hours)); x.custom = true; return commit(); }
   if (d.cfg) {
-    if (d.cfg === 'rotation') c.rotation = t.value;
+    if (d.cfg === 'am' || d.cfg === 'pm') {
+      const v = Math.min(20, Math.round(num(t.value, 0)));
+      const am = d.cfg === 'am' ? v : amCount(), pm = d.cfg === 'pm' ? v : c.slots - amCount();
+      if (am + pm) { c.am = am; c.slots = am + pm; } else toast('Keep at least one slot.');
+    } else if (d.cfg === 'rotation') c.rotation = t.value;
     else {
       const v = num(t.value, c[d.cfg]);
-      c[d.cfg] = d.cfg === 'slots' ? Math.min(30, Math.max(1, Math.round(v))) : d.cfg === 'target' ? Math.min(7, Math.max(1, Math.round(v))) : Math.min(24, v);
+      c[d.cfg] = d.cfg === 'target' ? Math.min(7, Math.max(1, Math.round(v))) : Math.min(24, v);
     }
   } else if (d.day) {
     const days = new Set(c.days); t.checked ? days.add(+d.day) : days.delete(+d.day);
