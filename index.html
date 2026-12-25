@@ -3,7 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ShiftFair: Fair Staff Rotation</title>
+<title>ShiftFair · Hospital Staff Roster</title>
+<meta name="theme-color" content="#075985">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAAFF0lEQVR4AeydLY5VQRBGXwZCQjBASDAkBIFGIkcg2AMWBY6VsAIECPaAQIxkDSMIchKCw0/l6u7k9U3d+j2k80Tf211V5zt5ipm5uPPhKwsCQwIXJ/5BYEIAOSZg2D6dkAMLpgSQY4qGB8iBA1MCyDFFwwPk2OFAlyPI0SXpHXMixw5oXY4gR5ekd8yJHDugdTmCHF2S3jEncuyA1uUIcnRJesecqnLsqM+RwASQI3A43q0hh3cCgesjR+BwvFtDDu8EAtdHjsDheLeGHN4JBK6PHN7hBK6PHIHD8W4NObwTCFwfOQKH490acngnELg+cgQOx7s15PBOIHB95AgcjndrceXwJkN9flYWB+YE+OaYs2n/pLIcr188uXz59NAlJQorVFmO7+8vf356e+iSEshRmACjTQlU/uaYDs2D8wggx3mckryl2yZy6PIsdRtylIpTdxjk0OVZ6jbkKBWn7jDIocuz1G3IUSpO3WGQQ5dnqduayFEqM7NhkMMMdb5CyJEvM7OOkcMMdb5CyJEvM7OOkcMMdb5CyJEvM7OOkcMMdbpC/O/zfJHZdcw3hx3rdJWQI11kdg0jhx3rdJWQI11kdg0jhx3rdJWQI11kdg0jxzrrNieQo03U64MixzqzNieQo03U64MixzqzNieQo03U64MixzqzNieQo03U64NqyrFenROhCSBH6Hh8m0MOX/6hqyNH6Hh8m0MOX/6hq1vI8erZo0N/3+Ps8uePHxzNXkrMqh+6L0iPHk3ut5Dj4f17h/6m2NnlMp7BmlU/dF+QGoxmIYfBGHlLRO4cOSKn49wbcjgHELk8ckROx7k35HAOIHJ55IicjnNvyOEcQOTyyBE5HefewsrhzIXyQgA5BAJrTAA5xlzYFQLIIRBYYwLIMebCrhBADoHAGhNAjjEXdoUAcgiEMkt5EORQBlrpOuSolKbyLMihDLTSdchRKU3lWZBDGWil65CjUprKsyCHMtBK1/WQo1JihrMghyHsbKWQI1tihv0ihyHsbKWQI1tihv0ihyHsbKWQI1tihv0ihyHsXKVO/AHAbIFZ9mvxzXF1fXP34zf79eff/6NRSgn7uaSiID16NLnfQg4pw8pIADkypmbUM3IYgc5YBjkypmbUM3IYgc5YBjmWU+tzADn6ZL08KXIsI+tzADn6ZL08KXIsI+tzADn6ZL08KXIsI+tzADn6ZL08qaIcy7U5EJwAcgQPyLM95PCkH7w2cgQPyLM95PCkH7w2cgQPyLM95PCkH7w2cvgGFLo6coSOx7c55PDlH7o6coSOx7c55PDlH7o6coSOx7c55PDlH7o6coSOx7e5qHL4UqH6RgA5Ngx8jAggx4gKexsB5Ngw8DEigBwjKuxtBJBjw8DHiAByjKiwtxFAjg1DjQ/tKZBDm2ih+5CjUJjao1SW492Xqzeffxy6pIR2IoHuqyzHr99/r65vDl1SIlCY2q1UlkObVbv7kKNd5OcPjBzns2r3Zgs52qWqNDByKIGseA1yVExVaSbkUAJZ8RrkqJiq0kzIoQSy4jXIUTFVpZmQQwlkuWtkIOQQCKwxAeQYc2FXCCCHQGCNCSDHmAu7QgA5BAJrTAA5xlzYFQLIIRBYYwLIMeYy3230BDkahb06KnKsEmv0PnI0Cnt1VORYJdbofeRoFPbqqMixSqzR+8jRKOzVUfXkWK3M++EJIEf4iPwaRA4/9uErI0f4iPwaRA4/9uErI0f4iPwavAUAAP//f/qNiQAAAAZJREFUAwDYO4CrBzsSQgAAAABJRU5ErkJggg==">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Crect%20width%3D%2764%27%20height%3D%2764%27%20rx%3D%2714%27%20fill%3D%27%230369a1%27/%3E%3Cpath%20fill%3D%27%23fff%27%20d%3D%27M26%2012h12v14h14v12H38v14H26V38H12V26h14z%27/%3E%3C/svg%3E">
 <!--
   ShiftFair
   Scheduler (you):  https://YOURNAME.github.io/REPO/
@@ -41,7 +45,7 @@
   input,select,textarea{border:1px solid #cbd5e1;border-radius:.5rem;padding:.4rem .5rem;background:#fff;max-width:100%;font-size:16px}
   .btn{border:1px solid #cbd5e1;border-radius:.5rem;padding:.45rem .8rem;background:#fff;font-size:.875rem;font-weight:500;cursor:pointer}
   .btn:disabled{opacity:.4;cursor:not-allowed}
-  .btn-p{background:#0f766e;border-color:#0f766e;color:#fff}
+  .btn-p{background:#0369a1;border-color:#0369a1;color:#fff}
   .btn-d{color:#b91c1c;border-color:#fecaca}
   .card{background:#fff;border:1px solid #e2e8f0;border-radius:.75rem;padding:1rem}
   .badge{display:inline-block;border-radius:999px;padding:.1rem .55rem;font-size:.75rem;font-weight:600}
@@ -50,33 +54,34 @@
   .weekbar{display:flex;align-items:center;justify-content:space-between;text-align:center;gap:.5rem}
   .cal{display:grid;gap:4px;align-items:start}
   .day{background:#fff;border:1px solid #e2e8f0;border-radius:.5rem;padding:3px;min-width:0}
-  .day.today{border:2px solid #0f766e}
+  .day.today{border:2px solid #0369a1}
   .head{text-align:center;font-size:.8rem;margin-bottom:4px}.head span{display:block;color:#64748b;font-size:.7rem}
   .chip{background:#f1f5f9;border-radius:.35rem;padding:5px 2px;margin-top:4px;text-align:center;font-size:.75rem;line-height:1.2;overflow-wrap:anywhere}
-  .period{text-align:center;font-size:.65rem;font-weight:700;color:#0f766e;margin-top:6px}
+  .period{text-align:center;font-size:.65rem;font-weight:700;color:#0369a1;margin-top:6px}
   .chip small{display:block;color:#64748b}
   .chip.other{opacity:.45}
-  .chip.me{background:#0f766e;color:#fff;font-weight:700}.chip.me small{color:#ccfbf1}
+  .chip.me{background:#0369a1;color:#fff;font-weight:700}.chip.me small{color:#e0f2fe}
   .chip.open{background:#fee2e2;color:#991b1b;opacity:1}
   .status{font-size:.75rem;display:inline-block;border-radius:999px;padding:.1rem .6rem;background:rgba(255,255,255,.18)}
   .status.ok{background:#dcfce7;color:#166534}.status.busy{background:#fef3c7;color:#92400e}.status.bad{background:#fee2e2;color:#991b1b}
   .more{position:relative}.more summary{list-style:none;display:inline-block}
   .more>div{position:absolute;right:0;z-index:20;margin-top:4px;display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid #cbd5e1;border-radius:.5rem;padding:6px;white-space:nowrap}
   .week select{width:100%;min-width:6.5rem}.week td{padding:3px}.week td.empty{background:#fef2f2}
+  .week select.loc{margin-top:3px;font-size:13px;color:#075985;background:#f0f9ff}
   .stick{position:sticky;left:0;background:#fff;z-index:1}
   .daytabs{display:none;gap:4px}.daytabs .btn{flex:1;padding:.5rem 0}
   .daycol{padding:.5rem}
   @media (max-width:767px){.daytabs{display:flex}.daycol:not(.on){display:none}
     .more>div{left:0;right:auto}
     .cell select{min-height:44px}.cell .btn{min-width:44px;min-height:44px}}
-  .cell.sel{outline:3px solid #0f766e}
+  .cell.sel{outline:3px solid #0369a1}
   .cell.empty{background:#fef2f2;border-color:#fca5a5}
 </style>
 </head>
 <body class="bg-slate-50 text-slate-800">
-<header class="bg-teal-700 text-white">
+<header class="bg-sky-800 text-white">
   <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
-    <div><h1 class="text-xl font-bold">ShiftFair</h1><p class="status" id="syncStatus">Saved on this device</p></div>
+    <div><h1 class="text-xl font-bold"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Crect%20width%3D%2764%27%20height%3D%2764%27%20rx%3D%2714%27%20fill%3D%27%230369a1%27/%3E%3Cpath%20fill%3D%27%23fff%27%20d%3D%27M26%2012h12v14h14v12H38v14H26V38H12V26h14z%27/%3E%3C/svg%3E" alt="" width="28" height="28" style="display:inline-block;vertical-align:-6px;border:1px solid #fff;border-radius:8px;margin-right:6px">ShiftFair <span class="text-sm font-normal">Hospital Staff Roster</span></h1><p class="status" id="syncStatus">Saved on this device</p></div>
     <button class="btn text-slate-800 hidden" data-act="online" id="onlineBtn">Sign in</button>
   </div>
   <nav class="max-w-6xl mx-auto px-4 flex gap-1" id="tabs"></nav>
@@ -121,7 +126,8 @@ const fmtDate = (key, day) => new Date(mondayOf(key).getTime() + (day - 1) * DAY
 
 /* =============== 2. State and persistence =============== */
 const STORE = 'shiftfair.v1';
-const defaultConfig = () => ({ days: [1,2,3,4,5], slots: 5, hours: 8, slotHours: [], target: 2, cooldown: 1, rotation: 'soft' });
+const defaultConfig = () => ({ days: [1,2,3,4,5], slots: 5, hours: 8, slotHours: [], target: 2, cooldown: 1, rotation: 'soft',
+  locations: ['Emergency', 'Outpatient', 'General Ward', 'ICU', 'Pharmacy'], autoLoc: 'General Ward' });
 const emptyState = () => ({ config: defaultConfig(), staff: [], weeks: {} });
 
 function newStaff(name, shifts = 0, hours = 0, year = yearOf(isoWeekOf(new Date())), demo = false) {
@@ -218,7 +224,12 @@ const cellPeriod = (w, d, s) => w.cells[d][s].p || periodOf(s);
 const slotName = (w, d, s) => { const p = cellPeriod(w, d, s); return `${p} ${w.cells[d].slice(0, s + 1).filter((_, i) => cellPeriod(w, d, i) === p).length}`; };
 
 /* Build an empty grid from current settings, keeping pinned and hand-edited hours. */
-function buildGrid(old) {
+const autoLocation = () => state.config.locations.includes(state.config.autoLoc) ? state.config.autoLoc : state.config.locations[0] || '';
+function locOptions(current) {
+  const all = [...state.config.locations]; if (current && !all.includes(current)) all.push(current);
+  return '<option value="">📍 —</option>' + all.map(l => `<option value="${esc(l)}" ${l === current ? 'selected' : ''}>📍 ${esc(l)}</option>`).join('');
+}
+function buildGrid(old, keepLoc) {
   const c = state.config, days = [...c.days].sort();
   return { days, finalized: false, audit: old ? old.audit : [],
     cells: days.map(d => Array.from({ length: c.slots }, (_, s) => {
@@ -226,6 +237,7 @@ function buildGrid(old) {
       const nth = periodOf(s) === 'AM' ? s : s - amCount();
       const prev = od < 0 ? undefined : old.cells[od].filter((_, i) => cellPeriod(old, od, i) === periodOf(s))[nth];
       const cell = { p: periodOf(s), sid: null, pinned: false, custom: !!prev?.custom, hours: prev?.custom ? prev.hours : slotHours(s) };
+      if (prev?.loc && (keepLoc || prev.pinned)) cell.loc = prev.loc;
       if (prev?.pinned && person(prev.sid)?.active) { cell.sid = prev.sid; cell.pinned = true; }
       return cell;
     })) };
@@ -234,10 +246,10 @@ function buildGrid(old) {
 /* Two stages: (1) decide HOW MANY shifts each person gets, (2) place them on days.
    Priority score (lower goes first) = average of YTD hours and YTD shifts in hours,
    plus this week's load, plus a penalty for having worked last week. */
-function generate(key) {
+function generate(key, keepLoc) {
   const old = state.weeks[key];
   if (old?.finalized) return false;
-  const c = state.config, week = buildGrid(old), totals = ytd(yearOf(key), key);
+  const c = state.config, week = buildGrid(old, keepLoc), totals = ytd(yearOf(key), key);
   const last = workedIn(shiftWeek(key, -1)), staff = activeStaff(), nDays = week.days.length;
   const H = c.hours || 8;
   const load = {}, quota = {}, onDay = week.cells.map(day => new Set(day.map(x => x.sid).filter(Boolean)));
@@ -293,6 +305,7 @@ function generate(key) {
       todo[i].sid = p.id; onDay[d].add(p.id); quota[p.id]--; placed[p.id] += (todo[i].hours + H) / 2;
     });
   });
+  for (const x of week.cells.flat()) if (x.sid && !x.pinned && !x.loc) x.loc = autoLocation();
   state.weeks[key] = week;
   return true;
 }
@@ -345,6 +358,12 @@ function undo() {
   const [u] = undoStack.splice(i, 1);
   if (u.data) state.weeks[u.week] = JSON.parse(u.data); else delete state.weeks[u.week];
   ui.swap = null; commit(); toast('Undone.');
+}
+function setLocation(d, s, loc) {
+  if (state.weeks[ui.week]?.finalized) return;
+  remember();
+  const w = state.weeks[ui.week] || (state.weeks[ui.week] = buildGrid()); w.edited = true;
+  w.cells[d][s].loc = loc; commit();
 }
 function assign(d, s, sid) {
   if (state.weeks[ui.week]?.finalized) return;
@@ -421,12 +440,12 @@ function importRows(rows, mode, atAverage) {
 }
 
 /* =============== 7. Views =============== */
-const TABS = [['board','Schedule'], ['calendar','Calendar'], ['staff','Staff & Ledger'], ['charts','Analytics']];
+const TABS = [['board','📋 Schedule'], ['calendar','📅 Calendar'], ['staff','🩺 Staff & Ledger'], ['charts','📊 Analytics']];
 const COLORS = { red: 'bg-red-100 text-red-800', amber: 'bg-amber-100 text-amber-900', blue: 'bg-sky-100 text-sky-800' };
 let chart = null;
 
 function render() {
-  $('#tabs').innerHTML = TABS.map(([k, l]) => `<button data-act="tab" data-v="${k}" class="px-3 py-2 text-sm font-semibold rounded-t-lg ${ui.tab === k ? 'bg-slate-50 text-teal-800' : 'text-white'}">${l}</button>`).join('');
+  $('#tabs').innerHTML = TABS.map(([k, l]) => `<button data-act="tab" data-v="${k}" class="px-3 py-2 text-sm font-semibold rounded-t-lg ${ui.tab === k ? 'bg-slate-50 text-sky-800' : 'text-white'}">${l}</button>`).join('');
   if (chart) { chart.destroy(); chart = null; }
   $('#main').innerHTML = ui.tab === 'board' ? boardView() : ui.tab === 'calendar' ? calendarHTML(viewData()) : ui.tab === 'staff' ? staffView() : chartsView();
   if (ui.tab === 'charts') drawChart();
@@ -469,6 +488,7 @@ function cellView(w, d, s) {
   return `<div class="cell border border-slate-200 rounded-lg p-2 ${x.sid ? '' : 'empty'} ${picked ? 'sel' : ''}" data-d="${d}" data-s="${s}" draggable="${!lock}">
     <div class="flex justify-between text-xs text-slate-500"><span>${slotName(w, d, s)}</span>${x.sid ? '' : '<b class="text-red-700">Unfilled</b>'}</div>
     <select class="w-full my-1" data-assign ${lock ? 'disabled' : ''} aria-label="Staff for ${slotName(w, d, s)}"><option value="">— empty —</option>${opts}</select>
+    <select class="w-full mb-1" data-loc ${lock ? 'disabled' : ''} aria-label="Location">${locOptions(x.loc)}</select>
     <div class="flex items-center gap-1">
       <input type="number" min="0" step=".5" class="w-16 text-sm" data-hours value="${x.hours}" ${lock ? 'disabled' : ''} aria-label="Hours"><span class="text-xs">h</span>
       <button class="btn ml-auto ${x.pinned ? 'btn-p' : ''}" data-act="pin" ${lock || !x.sid ? 'disabled' : ''} title="Pin">${x.pinned ? '🔒' : '📌'}</button>
@@ -481,7 +501,7 @@ function weekTable(w) {
     const x = w.cells[d][s], used = new Set(w.cells[d].map(c => c.sid));
     const opts = state.staff.filter(p => p.active || p.id === x.sid)
       .map(p => `<option value="${p.id}" ${p.id === x.sid ? 'selected' : ''}>${esc(p.name)}${p.id !== x.sid && used.has(p.id) ? ' (swap)' : ''}</option>`).join('');
-    return `<td class="cell ${x.sid ? '' : 'empty'}" data-d="${d}" data-s="${s}"><select data-assign ${w.finalized ? 'disabled' : ''} aria-label="${DAY[w.days[d] - 1]} ${slotName(w, d, s)}"><option value="">—</option>${opts}</select></td>`;
+    return `<td class="cell ${x.sid ? '' : 'empty'}" data-d="${d}" data-s="${s}"><select data-assign ${w.finalized ? 'disabled' : ''} aria-label="${DAY[w.days[d] - 1]} ${slotName(w, d, s)}"><option value="">— staff —</option>${opts}</select><select data-loc class="loc" ${w.finalized ? 'disabled' : ''} aria-label="Location ${DAY[w.days[d] - 1]} ${slotName(w, d, s)}">${locOptions(x.loc)}</select></td>`;
   }).join('')}</tr>`).join('');
   return `<div class="card overflow-x-auto !p-2"><table class="week"><tr><th class="stick">Slot</th>${head}</tr>${body}</table></div>`;
 }
@@ -500,6 +520,8 @@ function boardView() {
     <div class="flex flex-wrap gap-2">
       <button class="btn btn-p" data-act="generate" ${w?.finalized ? 'disabled' : ''}>Generate Fair Schedule</button>
       ${w?.finalized ? '<button class="btn" data-act="unlock">Unlock to edit</button>' : `<button class="btn" data-act="finalize" ${w ? '' : 'disabled'}>Mark Week Finalized</button>`}
+      <label class="text-sm self-center">Auto location <select data-autoloc ${w?.finalized ? 'disabled' : ''}>${state.config.locations.map(l => `<option ${l === autoLocation() ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <button class="btn" data-act="locations">📍 Locations</button>
       <button class="btn" data-act="fillEmpty" ${w?.finalized ? 'disabled' : ''}>Fill empty only</button>
       <button class="btn" data-act="shareLink">📤 Share</button>
       <button class="btn" data-act="undo" ${canUndo() ? '' : 'disabled'}>↶ Undo</button>
@@ -573,8 +595,31 @@ function statsTable() {
     ${list.map(p => `<tr><td class="stick">${esc(p.name)}</td>${cols.map(c => `<td>${by[p.id]?.[c] || 0}</td>`).join('')}<td><b>${by[p.id]?.total || 0}</b></td></tr>`).join('')}
     <tr><th class="stick">Total</th>${cols.map(c => `<th>${sum(c)}</th>`).join('')}<th>${sum('total')}</th></tr></table></div>`;
 }
+/* Location totals and staff-by-location, using the same Week / YTD switch as above. */
+function locationStats() {
+  const scope = ui.scope || 'week', year = yearOf(ui.week);
+  const weeks = Object.entries(state.weeks).filter(([k, w]) => scope === 'week' ? k === ui.week : w.finalized && yearOf(k) === year);
+  const days = [...new Set([...state.config.days, ...weeks.flatMap(([, w]) => w.days)])].sort();
+  const cols = ['AM', 'PM', ...days], byLoc = new Map(state.config.locations.map(l => [l, {}])), byStaff = {};
+  const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
+  for (const [, w] of weeks) w.cells.forEach((day, d) => day.forEach((x, i) => {
+    if (!x.sid) return;
+    const l = x.loc || 'Not set';
+    if (!byLoc.has(l)) byLoc.set(l, {});
+    for (const k of [cellPeriod(w, d, i), w.days[d], 'total']) bump(byLoc.get(l), k);
+    bump(byLoc.get(l), 'hours', x.hours);
+    bump(byStaff[x.sid] = byStaff[x.sid] || {}, l);
+  }));
+  const locs = [...byLoc.keys()];
+  const staff = state.staff.filter(p => byStaff[p.id]).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return `<div class="card overflow-x-auto"><h2 class="font-bold mb-2">📍 Location summary (${scope === 'week' ? esc(ui.week) : 'YTD ' + year})</h2>
+    <table><tr><th class="stick">Location</th>${cols.map(c => `<th>${DAY[c - 1] || c}</th>`).join('')}<th>Shifts</th><th>Hours</th></tr>
+    ${[...byLoc].map(([l, r]) => `<tr><td class="stick">${esc(l)}</td>${cols.map(c => `<td>${r[c] || 0}</td>`).join('')}<td><b>${r.total || 0}</b></td><td>${r1(r.hours || 0)}</td></tr>`).join('')}</table></div>
+    <div class="card overflow-x-auto"><h2 class="font-bold mb-2">Staff by location</h2>${staff.length ? `<table><tr><th class="stick">Staff</th>${locs.map(l => `<th>${esc(l)}</th>`).join('')}</tr>
+    ${staff.map(p => `<tr><td class="stick">${esc(p.name)}</td>${locs.map(l => `<td>${byStaff[p.id][l] || 0}</td>`).join('')}</tr>`).join('')}</table>` : '<p class="text-sm text-slate-500">No assignments yet.</p>'}</div>`;
+}
 function chartsView() {
-  return `<div class="card space-y-3">${weekNav()}</div>${statsTable()}
+  return `<div class="card space-y-3">${weekNav()}</div>${statsTable()}${locationStats()}
     <div class="card space-y-3">
     <div class="flex gap-2"><button class="btn ${ui.metric === 'hours' ? 'btn-p' : ''}" data-act="metric" data-v="hours">By Hours</button>
     <button class="btn ${ui.metric === 'shifts' ? 'btn-p' : ''}" data-act="metric" data-v="shifts">By Shifts</button></div>
@@ -628,6 +673,25 @@ function previewBulk() {
   $('#preview').innerHTML = rows.length ? `<table><tr><th>Name</th><th>Shifts</th><th>Hours</th><th>Status</th></tr>${body}</table>` : '';
   $('#importBtn').disabled = !n; $('#importBtn').textContent = n ? `Import ${n}` : 'Import';
 }
+function locationsModal() {
+  openModal(`<h2 class="font-bold text-lg">📍 Locations</h2><p class="text-sm">Edit a name to rename it everywhere. Clear a name to remove it from the list; past rosters keep it.</p>
+    ${state.config.locations.map((l, i) => `<input class="block w-full" data-oldloc="${i}" value="${esc(l)}" aria-label="Location ${i + 1}">`).join('')}
+    <textarea id="newLocs" class="w-full" rows="3" placeholder="Add new locations, one per line"></textarea>
+    <div class="flex gap-2 justify-end"><button class="btn" data-act="close">Cancel</button><button class="btn btn-p" data-act="saveLocations">Save</button></div>`);
+}
+function saveLocations() {
+  const list = [], renamed = new Map();
+  const add = name => { if (name && !list.some(l => l.toLowerCase() === name.toLowerCase())) list.push(name); };
+  document.querySelectorAll('[data-oldloc]').forEach(el => {
+    const old = state.config.locations[+el.dataset.oldloc], name = el.value.trim();
+    if (name && name !== old) renamed.set(old, name);
+    add(name);
+  });
+  $('#newLocs').value.split('\n').forEach(n => add(n.trim()));
+  for (const w of Object.values(state.weeks)) for (const x of cellsOf(w)) if (renamed.has(x.loc)) x.loc = renamed.get(x.loc);
+  if (renamed.has(state.config.autoLoc)) state.config.autoLoc = renamed.get(state.config.autoLoc);
+  state.config.locations = list; undoStack.length = 0; closeModal(); commit();
+}
 function staffModal(p) {
   const year = yearOf(ui.week), t = p ? ytd(year)[p.id] : { shifts: 0, hours: 0 };
   openModal(`<h2 class="font-bold text-lg">${p ? 'Edit staff' : 'Add staff'}</h2>
@@ -653,8 +717,8 @@ const csv = rows => '\uFEFF' + rows.map(r => r.map(v => {
   return `"${s.replace(/"/g, '""')}"`;
 }).join(',')).join('\r\n');
 function weekCsv() {
-  const w = state.weeks[ui.week], rows = [['Week','Day','Date','Period','Slot','Staff','Hours','Pinned','Status']];
-  w.cells.forEach((day, d) => day.forEach((x, s) => rows.push([ui.week, DAY[w.days[d] - 1], `${fmtDate(ui.week, w.days[d])}`, cellPeriod(w, d, s), slotName(w, d, s),
+  const w = state.weeks[ui.week], rows = [['Week','Day','Date','Period','Slot','Location','Staff','Hours','Pinned','Status']];
+  w.cells.forEach((day, d) => day.forEach((x, s) => rows.push([ui.week, DAY[w.days[d] - 1], `${fmtDate(ui.week, w.days[d])}`, cellPeriod(w, d, s), slotName(w, d, s), x.loc || '',
     person(x.sid)?.name || 'UNFILLED', x.hours, x.pinned ? 'yes' : 'no', w.finalized ? 'Finalized' : 'Draft'])));
   download(`roster-${ui.week}.csv`, csv(rows), 'text/csv');
 }
@@ -730,7 +794,7 @@ function viewData() {
     weeks: Object.keys(state.weeks).filter(k => k >= now).sort().map(k => {
       const w = state.weeks[k];
       return { key: k, final: w.finalized, days: w.days.map((day, d) => ({ day,
-        cells: w.cells[d].map((x, i) => [person(x.sid)?.name || 'Unfilled', x.hours, cellPeriod(w, d, i)]) })) };
+        cells: w.cells[d].map((x, i) => [person(x.sid)?.name || 'Unfilled', x.hours, cellPeriod(w, d, i), x.loc || '']) })) };
     })
   };
 }
@@ -842,9 +906,9 @@ async function copyLink() {
 /* Phone share sheet (WhatsApp, Telegram, email...), with fallback buttons on computers. */
 async function shareLink() {
   if (!FIREBASE_CONFIG || location.protocol !== 'https:') return toast('Finish the Firebase setup and open your GitHub link first.');
-  const url = viewLink(), text = 'Staff roster: tap the link and choose your name.';
+  const url = viewLink(), text = 'Hospital duty roster: tap the link and choose your name.';
   if (navigator.share) {
-    try { return await navigator.share({ title: 'Staff Roster', text, url }); }
+    try { return await navigator.share({ title: 'Hospital Duty Roster', text, url }); }
     catch (e) { if (e.name === 'AbortError') return; }
   }
   const u = encodeURIComponent(url), t = encodeURIComponent(text);
@@ -873,7 +937,7 @@ function calendarHTML(data) {
       : mine.length ? `You work ${mine.map(d => DAY[d.day - 1]).join(', ')} · ${r1(hours)} h` : 'You have no shifts this week.';
     const columns = w.days.map(d => `<div class="day ${d.day === todayDay ? 'today' : ''}">
       <div class="head"><b>${DAY[d.day - 1]}</b><span>${fmtDate(w.key, d.day)}</span></div>
-      ${d.cells.map((c, i) => `${c[2] && c[2] !== d.cells[i - 1]?.[2] ? `<div class="period">${esc(c[2])}</div>` : ''}<div class="chip ${who && c[0] === who ? 'me' : who ? 'other' : ''} ${c[0] === 'Unfilled' ? 'open' : ''}">${esc(c[0])}<small>${esc(c[1])} h</small></div>`).join('')}</div>`).join('');
+      ${d.cells.map((c, i) => `${c[2] && c[2] !== d.cells[i - 1]?.[2] ? `<div class="period">${esc(c[2])}</div>` : ''}<div class="chip ${who && c[0] === who ? 'me' : who ? 'other' : ''} ${c[0] === 'Unfilled' ? 'open' : ''}">${esc(c[0])}<small>${c[3] ? esc(c[3]) + '<br>' : ''}${esc(c[1])} h</small></div>`).join('')}</div>`).join('');
     return `<label class="block font-semibold">Your name<select id="who" class="w-full mt-1"><option value="">Everyone</option>${data.names.map(n => `<option ${n === who ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <div class="weekbar"><button class="btn" data-week="${i - 1}" ${i ? '' : 'disabled'} aria-label="Previous week">‹</button>
         <div><b>${fmtDate(w.key, w.days[0].day)} – ${fmtDate(w.key, w.days[w.days.length - 1].day)}</b><br><small>${esc(w.key)} · ${w.final ? 'Final' : 'Draft, may change'}</small></div>
@@ -936,7 +1000,7 @@ const actions = {
     remember();
     const pins = new Map();
     for (const x of cellsOf(old)) if (x.sid) { pins.set(x, x.pinned); x.pinned = true; }
-    generate(ui.week);
+    generate(ui.week, true);
     const w = state.weeks[ui.week];
     for (const [x, was] of pins) {
       x.pinned = was;
@@ -963,7 +1027,7 @@ const actions = {
     else if (ui.swap.d === p.d && ui.swap.s === p.s) { ui.swap = null; render(); }
     else swapCells(ui.swap, p);
   },
-  bulk: bulkModal, close: closeModal, add: () => staffModal(null),
+  bulk: bulkModal, locations: locationsModal, saveLocations, close: closeModal, add: () => staffModal(null),
   doImport: () => {
     const r = importRows(parseBulk($('#bulkText').value), $('#dupMode').value, $('#atAvg').checked);
     closeModal(); commit(); toast(`Added ${r.added}, updated ${r.updated}, skipped ${r.skipped}.`);
@@ -1017,6 +1081,8 @@ document.addEventListener('change', e => {
     return render();
   }
   if ('assign' in d) { const p = cellPos(t); return assign(p.d, p.s, t.value); }
+  if ('loc' in d) { const p = cellPos(t); return setLocation(p.d, p.s, t.value); }
+  if ('autoloc' in d) { c.autoLoc = t.value; return commit(); }
   if ('hours' in d) { const p = cellPos(t), x = state.weeks[ui.week].cells[p.d][p.s]; remember(); state.weeks[ui.week].edited = true; x.hours = Math.min(24, num(t.value, x.hours)); x.custom = true; return commit(); }
   if (d.cfg) {
     if (d.cfg === 'am' || d.cfg === 'pm') {
